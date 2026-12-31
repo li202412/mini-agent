@@ -1,0 +1,149 @@
+"""Meta-tests that keep the built-in eval suite honest and solvable.
+
+Two invariants are pinned here:
+
+1. Every bundled task must *fail* at least one check on its seed workspace.
+   A task whose seed already passes every check would silently inflate the
+   pass rate, so the seed state is verified directly with ``check_workspace``.
+2. Every task must be solvable by a concrete reference solution. The harder
+   multi-file tasks are solved end-to-end through ``run_task`` with a
+   scripted ``FakeProvider`` (no network), so the suite never ships a task
+   whose checks are contradictory.
+"""
+
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from mini_agent.messages import ToolCall
+from mini_agent.provider_events import ProviderDone, ProviderEvent, TextDelta, ToolCallReady
+from mini_ai.fake import FakeProvider
+from mini_coding.evals import (
+    EvalTask,
+    check_workspace,
+    default_tasks_dir,
+    load_tasks,
+    run_task,
+)
+
+TASKS = load_tasks(default_tasks_dir())
+TASKS_BY_ID = {task.id: task for task in TASKS}
+
+HARD_TASK_IDS = ["add-upper-flag", "break-import-cycle", "fix-cache-expiry"]
+
+
+def _tool_call(call_id: str, name: str, arguments: dict[str, Any]) -> ProviderEvent:
+    return ToolCallReady(ToolCall(id=call_id, name=name, arguments=arguments))
+
+
+def _scripted_provider(*writes: tuple[str, str]) -> FakeProvider:
+    tool_events: list[ProviderEvent] = [
+        _tool_call(f"c{index}", "write", {"path": path, "content": content})
+        for index, (path, content) in enumerate(writes)
+    ]
+    tool_events.append(ProviderDone("tool_calls"))
+    return FakeProvider(
+        script=[
+            tool_events,
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+
+
+def _seed(task: EvalTask, workspace: Path) -> None:
+    for name, content in task.files.items():
+        target = workspace / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(content, encoding="utf-8")
+
+
+@pytest.mark.parametrize("task", TASKS, ids=[task.id for task in TASKS])
+async def test_builtin_task_seed_fails_at_least_one_check(task: EvalTask) -> None:
+    with tempfile.TemporaryDirectory(prefix=f"mini-seed-{task.id}-") as temp_dir:
+        workspace = Path(temp_dir)
+        _seed(task, workspace)
+
+        results = await check_workspace(workspace, task.checks)
+
+    assert any(not check.passed for check in results), (
+        f"task {task.id!r} already passes all checks on its seed files; "
+        "the task is trivial and inflates the eval pass rate"
+    )
+
+
+@pytest.mark.parametrize("task_id", HARD_TASK_IDS)
+async def test_hard_tasks_are_registered(task_id: str) -> None:
+    assert task_id in TASKS_BY_ID
+
+
+async def test_reference_solution_for_fix_cache_expiry() -> None:
+    provider = _scripted_provider(
+        (
+            "expiry.py",
+            "def is_expired(created_at, ttl, now):\n    return now - created_at >= ttl\n",
+        )
+    )
+
+    result = await run_task(TASKS_BY_ID["fix-cache-expiry"], provider)
+
+    assert result.passed, result.checks
+
+
+async def test_reference_solution_for_add_upper_flag() -> None:
+    provider = _scripted_provider(
+        (
+            "app/report.py",
+            "def render(text, upper=False):\n    return text.upper() if upper else text\n",
+        ),
+        (
+            "app/__main__.py",
+            "import argparse\n"
+            "\n"
+            "from app.report import render\n"
+            "\n"
+            "\n"
+            "def build_parser():\n"
+            '    parser = argparse.ArgumentParser(prog="app")\n'
+            '    parser.add_argument("text")\n'
+            '    parser.add_argument("-u", "--upper", action="store_true")\n'
+            "    return parser\n"
+            "\n"
+            "\n"
+            "def main(argv=None):\n"
+            "    args = build_parser().parse_args(argv)\n"
+            "    print(render(args.text, upper=args.upper))\n"
+            "\n"
+            "\n"
+            'if __name__ == "__main__":\n'
+            "    main()\n",
+        ),
+    )
+
+    result = await run_task(TASKS_BY_ID["add-upper-flag"], provider)
+
+    assert result.passed, result.checks
+
+
+async def test_reference_solution_for_break_import_cycle() -> None:
+    provider = _scripted_provider(
+        (
+            "models.py",
+            "class User:\n"
+            "    def __init__(self, name, age):\n"
+            "        self.name = name\n"
+            "        self.age = age\n"
+            "\n"
+            "    def to_json(self):\n"
+            "        from serializer import dumps\n"
+            "\n"
+            "        return dumps(self)\n",
+        ),
+    )
+
+    result = await run_task(TASKS_BY_ID["break-import-cycle"], provider)
+
+    assert result.passed, result.checks

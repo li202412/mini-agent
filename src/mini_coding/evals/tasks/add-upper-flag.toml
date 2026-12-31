@@ -1,0 +1,57 @@
+[task]
+id = "add-upper-flag"
+prompt = "Add a --upper / -u flag to the app CLI so it prints the text converted to uppercase. Keep the default behaviour unchanged and make the whole test suite pass."
+max_turns = 10
+
+[files]
+"app/__init__.py" = ""
+"app/report.py" = """
+def render(text):
+    return text
+"""
+"app/__main__.py" = """
+import argparse
+
+from app.report import render
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(prog="app")
+    parser.add_argument("text")
+    return parser
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
+    print(render(args.text))
+
+
+if __name__ == "__main__":
+    main()
+"""
+"test_app.py" = """
+from app.__main__ import main
+
+
+def test_plain_output(capsys):
+    main(["hello"])
+    assert capsys.readouterr().out.strip() == "hello"
+
+
+def test_upper_flag(capsys):
+    main(["hello", "--upper"])
+    assert capsys.readouterr().out.strip() == "HELLO"
+
+
+def test_upper_short_flag(capsys):
+    main(["hello", "-u"])
+    assert capsys.readouterr().out.strip() == "HELLO"
+"""
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -c \"import subprocess, sys; out = subprocess.check_output([sys.executable, '-m', 'app', 'hello', '--upper']); assert out.decode().strip() == 'HELLO', out\""

@@ -1,0 +1,60 @@
+[task]
+id = "break-import-cycle"
+prompt = "Importing the project fails with a circular import between models.py and serializer.py. Break the cycle while keeping the public behaviour, so that test_roundtrip.py passes and python demo.py prints the serialized user."
+max_turns = 8
+
+[files]
+"models.py" = """
+from serializer import dumps
+
+
+class User:
+    def __init__(self, name, age):
+        self.name = name
+        self.age = age
+
+    def to_json(self):
+        return dumps(self)
+"""
+"serializer.py" = """
+import json
+
+from models import User
+
+
+def dumps(user):
+    return json.dumps({"name": user.name, "age": user.age})
+
+
+def load(raw):
+    data = json.loads(raw)
+    return User(data["name"], data["age"])
+"""
+"demo.py" = """
+from serializer import load
+
+user = load('{"name": "ada", "age": 36}')
+print(user.to_json())
+"""
+"test_roundtrip.py" = """
+from serializer import dumps, load
+
+
+def test_roundtrip():
+    user = load('{"name": "ada", "age": 36}')
+    assert user.name == "ada"
+    assert dumps(user) == '{"name": "ada", "age": 36}'
+
+
+def test_to_json():
+    user = load('{"name": "ada", "age": 36}')
+    assert user.to_json() == '{"name": "ada", "age": 36}'
+"""
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"
+
+[[checks]]
+type = "command_succeeds"
+command = "python demo.py"
