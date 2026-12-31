@@ -16,12 +16,25 @@ jobs:
       - name: Verify tag matches package version
         shell: bash
         run: |
-          version=$(python3 -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
-          tag="${GITHUB_REF_NAME#v}"
-          if [ "$version" != "$tag" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match pyproject version $version"
-            exit 1
-          fi
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          import tomllib
+
+          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))[
+              "project"
+          ]["version"]
+          text = pathlib.Path("src/mini_agent/__init__.py").read_text(encoding="utf-8")
+          match = re.search(r'__version__\s*=\s*"([^"]+)"', text)
+          init_version = match.group(1) if match else None
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          if init_version != version or tag != version:
+              raise SystemExit(
+                  f"version mismatch: tag={tag} pyproject={version} __init__={init_version}"
+              )
+          print(f"publishing version {version}")
+          PY
       - name: Build distributions
         run: uv build
       - uses: actions/upload-artifact@v4

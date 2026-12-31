@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -18,6 +18,26 @@ jobs:
           enable-cache: true
       - name: Install dependencies
         run: uv sync --locked
+      - name: Check version consistency
+        shell: bash
+        run: |
+          uv run python - <<'PY'
+          import pathlib
+          import re
+          import tomllib
+
+          version = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))[
+              "project"
+          ]["version"]
+          text = pathlib.Path("src/mini_agent/__init__.py").read_text(encoding="utf-8")
+          match = re.search(r'__version__\s*=\s*"([^"]+)"', text)
+          init_version = match.group(1) if match else None
+          if init_version != version:
+              raise SystemExit(
+                  f"version mismatch: pyproject={version} __init__={init_version}"
+              )
+          print(f"version ok: {version}")
+          PY
       - name: Lint
         run: uv run ruff check .
       - name: Format check
@@ -30,4 +50,14 @@ jobs:
         run: uv build
       - name: Wheel smoke
         shell: bash
-        run: uv run --isolated --no-project --with dist/mini_agent-*.whl mini --version
+        run: |
+          wheel=$(ls dist/mini_agent-*.whl | head -n 1)
+          uv run --isolated --no-project --with "$wheel" mini --version
+
+  workflow-lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+      - name: Lint GitHub workflows
+        run: uvx --from actionlint-py actionlint .github/workflows/*.yml

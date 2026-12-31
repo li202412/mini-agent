@@ -1,6 +1,9 @@
 # Contributing
 
-Thanks for considering a contribution to mini-agent.
+Thanks for considering a contribution to mini-agent!
+
+- Repository: <https://github.com/li202412/mini-agent>
+- Issues: <https://github.com/li202412/mini-agent/issues>
 
 ## Requirements
 
@@ -13,9 +16,17 @@ Thanks for considering a contribution to mini-agent.
 uv sync
 ```
 
+Optional local hooks (run `ruff`/`mypy` on commit and `pytest` on push):
+
+```bash
+uv tool install pre-commit
+pre-commit install
+pre-commit install --hook-type pre-push
+```
+
 ## Quality gates
 
-Run all of these before opening a pull request:
+Run all of these before opening a pull request, or run `make gate`:
 
 ```bash
 uv run ruff format .
@@ -25,7 +36,29 @@ uv run mypy
 uv run pytest -q --cov --cov-report=term-missing
 ```
 
-`mypy` is strict and checks both `src` and `tests`. Coverage must stay at or above 80%.
+`mypy` is strict and checks both `src` and `tests`. Coverage must stay at or above 90%
+(enforced by `fail_under` in `pyproject.toml`).
+
+Quick environment check after installing:
+
+```bash
+uv run mini doctor
+uv run mini doctor --json
+```
+
+## Security checks
+
+The `Security` workflow runs on every pull request and weekly. Run the same checks locally
+when changing dependencies or subprocess handling:
+
+```bash
+uvx bandit -q -r src
+uv export --frozen --no-dev --no-hashes -o requirements-audit.txt
+uvx pip-audit -r requirements-audit.txt
+```
+
+CI also lints workflow files with `uvx --from actionlint-py actionlint .github/workflows/*.yml`
+and scans for committed secrets with gitleaks.
 
 ## Testing conventions
 
@@ -33,6 +66,7 @@ uv run pytest -q --cov --cov-report=term-missing
 - `tests/conftest.py` isolates `MINI_HOME` with an autouse fixture so tests never read or write the real `~/.mini-agent`.
 - MCP tests spawn a local temporary Python script as a stdio server; keep new MCP tests self-contained in `tmp_path`.
 - Keep runtime dependencies to `httpx` + `rich`; `mini_agent` must only import the standard library (guarded by `tests/test_architecture.py`).
+- `tests/test_e2e.py` launches the real CLI in a subprocess against a local mock SSE server.
 
 ## Commit conventions
 
@@ -51,8 +85,7 @@ Use conventional commits, for example:
 - [ ] No secrets, API keys, or personal paths are committed.
 - [ ] Documentation (`README.md`, `docs/design.md`) is updated when behavior changes.
 
-## Repository metadata
+## Code of conduct
 
-The project currently has no public repository URL configured, so `[project.urls]` in
-`pyproject.toml` is intentionally omitted. Once a canonical repository URL is available,
-add it to `pyproject.toml` and `SECURITY.md`.
+This project follows the [Contributor Covenant 2.1](CODE_OF_CONDUCT.md). Report unacceptable
+behavior through the issue tracker.

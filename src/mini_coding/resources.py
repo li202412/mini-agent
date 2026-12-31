@@ -133,11 +133,11 @@ def expand_prompt_template(text: str, args: str) -> str:
 
     def replace(match: re.Match[str]) -> str:
         token = match.group(0)
-        if token == "$$":
+        if token == "$$":  # nosec B105 - prompt template token, not a password
             return "$"
-        if token == "$ARGUMENTS":
+        if token == "$ARGUMENTS":  # nosec B105 - prompt template token, not a password
             return args
-        if token == "$@":
+        if token == "$@":  # nosec B105 - prompt template token, not a password
             return " ".join(tokens)
         index = int(match.group(1)) - 1
         return tokens[index] if index < len(tokens) else ""

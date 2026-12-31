@@ -12,6 +12,8 @@ dist/
 .ruff_cache/
 .coverage
 htmlcov/
+requirements-audit.txt
+.github/modernize/
 
 # Local sessions
 .mini-agent/
