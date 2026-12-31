@@ -34,7 +34,7 @@ def _slow_tools(delay: float | None, marker: Path | None = None) -> ToolRegistry
     return ToolRegistry([SlowTool()])
 
 
-def _factory(provider: FakeProvider):
+def _factory(provider: FakeProvider) -> Any:
     def create(_settings: Any) -> FakeProvider:
         return provider
 

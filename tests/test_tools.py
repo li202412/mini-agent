@@ -89,7 +89,7 @@ def test_resolve_shell_uses_sh_on_posix() -> None:
 
 def test_resolve_shell_prefers_pwsh_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        tools_module.shutil,
+        tools_module.shutil,  # type: ignore[attr-defined]
         "which",
         lambda name: r"C:\pwsh.exe" if name == "pwsh" else None,
     )
@@ -102,7 +102,7 @@ def test_resolve_shell_prefers_pwsh_on_windows(monkeypatch: pytest.MonkeyPatch) 
 
 def test_resolve_shell_falls_back_to_windows_powershell(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        tools_module.shutil,
+        tools_module.shutil,  # type: ignore[attr-defined]
         "which",
         lambda name: r"C:\powershell.exe" if name == "powershell" else None,
     )
@@ -113,7 +113,7 @@ def test_resolve_shell_falls_back_to_windows_powershell(monkeypatch: pytest.Monk
 
 
 def test_resolve_shell_falls_back_to_cmd_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tools_module.shutil, "which", lambda name: None)
+    monkeypatch.setattr(tools_module.shutil, "which", lambda name: None)  # type: ignore[attr-defined]
     monkeypatch.setenv("COMSPEC", r"C:\Windows\System32\cmd.exe")
     shell = tools_module.resolve_shell("Windows")
     assert shell.executable == r"C:\Windows\System32\cmd.exe"

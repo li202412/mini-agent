@@ -21,18 +21,18 @@
 - **并行工具调用**：同一轮多个 `tool_call` 审批按顺序串行、工具并发执行，结果与 `ToolFinished` 严格按原始调用顺序回填；`--no-parallel-tools` 或 `MINI_PARALLEL_TOOLS=0` 可关闭
 - **REPL 运行期 steering 与 `/cancel`**：交互式终端运行中输入普通文本注入 steering，输入 `/cancel` 取消当前运行；非 TTY 自动关闭并发读取，保持单次执行行为
 - **REPL 多行输入与历史**：行尾反斜杠 `\` 续行；历史持久化到 `~/.mini-agent/history.jsonl`，`/history [count]` 查看，readline 可用时同步到上下键历史
-- **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage
-- **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`，`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
-- **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览，`a` 可本会话内放行
-- **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.mini-agent/audit.jsonl`
-- **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移
-- **上下文压缩**：token 估算触发阈值，旧消息摘要为一条消息并追加 `compaction` 条目，切分点不拆开 tool_call 与结果
+- **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage；复用单个 `httpx.AsyncClient`，支持可配置 `request_timeout`；流内 `error` 字段与 `finish_reason=length` 截断会显式暴露
+- **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`（`grep` 支持 `glob` 过滤），`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
+- **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览；`a` 对 `bash` 只记住当前命令，其他工具记住工具名
+- **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.mini-agent/audit.jsonl`（含 `call_id` / `session_id`、脱敏、5MB 轮转、`0o600` 权限）
+- **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移；`mini sessions --prune [--keep N]` 清理旧会话
+- **上下文压缩**：token 估算触发阈值，旧消息摘要为一条消息并追加 `compaction` 条目，切分点不拆开 tool_call 与结果；最新消息超预算时仍总结更早消息
 - **系统提示词确定性拼装**：base → 工作区/平台 → 工具约定 → AGENTS.md → Skills 索引
-- **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源需信任
+- **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源（含 `.mcp.json`）需信任
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
-- **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离
-- **评测体系**：10 个内置 TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计，支持 `--save` 保存基线与 `--compare` 对比（表格 / JSON）
-- **可测试性**：255 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
+- **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离；配置解析失败有 warning，错误信息附带 stderr 尾部
+- **评测体系**：10 个内置 TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计，支持 `--save` 保存基线与 `--compare` 对比（表格 / JSON）；仓库附带 `deepseek-chat` 基线
+- **可测试性**：284 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`；覆盖率门槛 80%，mypy 严格检查 `src` 与 `tests`
 
 ## 架构
 
@@ -99,6 +99,7 @@ uv run mini "帮我写一个快排"
 | `MINI_CONTEXT_LIMIT` | 上下文 token 预算（超过 80% 自动压缩） | `128000` |
 | `MINI_APPROVAL` | 审批模式：`ask` / `auto` / `readonly` | `ask` |
 | `MINI_PARALLEL_TOOLS` | 并行工具调用开关：`0/false/off/no` 关闭，`1/true/on/yes` 开启 | 开启 |
+| `MINI_REQUEST_TIMEOUT` | 单次模型请求超时（秒，正数） | `120` |
 | `MINI_HOME` | 用户级状态目录（配置、会话、信任、Skills 等） | `~/.mini-agent` |
 
 ### 配置文件 `~/.mini-agent/config.toml`
@@ -116,6 +117,7 @@ context_limit = 128000
 compact_threshold = 0.8
 compaction_enabled = true
 retry_max_attempts = 3
+request_timeout = 120
 agents_md = true
 parallel_tools = true
 audit_log = true
@@ -161,11 +163,11 @@ timeout_seconds = 30
 子命令：
 
 - `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH]`：运行评测，可保存基线与对比
-- `mini sessions`：列出已保存的会话文件
+- `mini sessions [--prune] [--keep N]`：列出已保存的会话文件；`--prune` 删除旧会话（默认保留最新 20 个，`--keep` 必须与 `--prune` 一起使用）
 
 交互式 REPL 运行期间（TTY）可以继续输入：普通文本会注入 steering，在下一轮模型请求前生效；输入 `/cancel` 取消当前运行；`exit` / `quit` 退出。
 
-输入以反斜杠 `\` 结尾时继续读取下一行（提示符 `... `），合并为带换行的单条输入；续行中留空则结束输入。历史记录追加到 `~/.mini-agent/history.jsonl`（最多 500 条，连续重复自动去重），`/history [count]` 查看最近记录；环境支持 `readline` 时同步到上下键历史。
+输入以反斜杠 `\` 结尾时继续读取下一行（提示符 `... `），合并为带换行的单条输入；续行中留空则结束输入，续行中按 Ctrl-C / EOF 会取消本次输入而不是提交已输入的部分。历史记录追加到 `~/.mini-agent/history.jsonl`（最多 500 条，连续重复自动去重），`/history [count]` 查看最近记录；`/exit`、`/quit` 不写入历史。环境支持 `readline` 时同步到上下键历史；Windows 标准库没有 `readline`，上下键历史不可用，但 `/history` 仍可查看。
 
 ### 斜杠命令
 
@@ -192,10 +194,10 @@ timeout_seconds = 30
 
 | 工具 | 参数 | 说明 |
 | --- | --- | --- |
-| `read` | `path`, `start_line?`, `end_line?` | 读文件，最多 400 行 / 20000 字符，超出截断 |
-| `write` | `path`, `content` | 创建或覆盖文件，自动建父目录 |
+| `read` | `path`, `start_line?`, `end_line?` | 流式读取文本文件，最多 400 行 / 20000 字符，超出截断；含 NUL 的二进制文件返回错误 |
+| `write` | `path`, `content` | 原子创建或覆盖文件（临时文件 + `os.replace`），自动建父目录 |
 | `edit` | `path`, `old_string`, `new_string`, `replace_all?` | 精确替换；多处匹配需 `replace_all` |
-| `bash` | `command`, `timeout_seconds?` | 在工作目录执行命令（POSIX 用 `/bin/sh -c`，Windows 用 PowerShell `-NoLogo -NoProfile -NonInteractive -Command`，无 PowerShell 时回退 `cmd /c`），默认 60s 超时，输出截断 |
+| `bash` | `command`, `timeout_seconds?` | 在工作目录执行命令（POSIX 用 `/bin/sh -c`，Windows 用 PowerShell `-NoLogo -NoProfile -NonInteractive -Command`，无 PowerShell 时回退 `cmd /c`），默认 60s 超时，输出保留头尾，超时/取消清理整个子进程树 |
 | `glob` | `pattern`, `path?` | 按通配符查找文件，最多 200 条结果 |
 | `grep` | `pattern`, `path?`, `glob?` | 正则搜索文件内容，最多 50 条匹配，跳过 `.git`/`.venv`/`__pycache__` |
 | `agent` | `task`, `agent?` (`explore` \| `general`) | 子 Agent 工具，见下文 |
@@ -213,6 +215,7 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 | `auto`（`--yolo`） | 放行 | 放行 |
 | `readonly`（`--readonly`） | 放行 | 拒绝并回传错误给模型 |
 
+- 输入 `a` / `always` 时，`bash` 只记住当前这条命令（命令文本相同才免确认），其他工具记住工具名并在本会话内免确认
 - 审批通过内核的 `before_tool_call` hook 注入，循环本身不写策略
 - `write` / `edit` 会先展示 unified diff（截断 60 行），`bash` 展示 `$ command`，`mcp__*` 展示 JSON 参数
 - 非交互场景（单次执行）默认拒绝非只读调用，并提示使用 `--yolo`
@@ -232,10 +235,13 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 - 每次工具决策（包括只读放行、策略拒绝、用户确认/拒绝、`auto` 放行）追加一行 JSONL 到 `~/.mini-agent/audit.jsonl`（受 `MINI_HOME` 控制）
 
 ```json
-{"ts":"2026-12-31T05:00:00+00:00","tool":"bash","decision":"deny","reason":"policy_deny","arguments":{"command":"rm -rf build"},"workspace":"/repo","detail":"rm\\s+-rf"}
+{"ts":"2026-12-31T05:00:00+00:00","tool":"bash","call_id":"call_1","decision":"deny","reason":"policy_deny","arguments":{"command":"rm -rf build"},"session_id":"a1b2c3","workspace":"/repo","detail":"rm\\s+-rf"}
 ```
 
-- 字段：`ts`、`tool`、`decision`（`allow` / `deny`）、`reason`（`policy_deny` / `policy_allow` / `auto` / `auto_allow` / `user_approved` / `user_denied` / `readonly_tool` / `readonly_mode`）、`arguments`（字符串截断到 200 字符）、`workspace`、策略命中时的 `detail`
+- 字段：`ts`、`tool`、`call_id`、`decision`（`allow` / `deny`）、`reason`（`policy_deny` / `policy_allow` / `auto` / `auto_allow` / `user_approved` / `user_denied` / `readonly_tool` / `readonly_mode`）、`arguments`、`session_id`（会话启用时）、`workspace`、策略命中时的 `detail`
+- `arguments` 中 `content` / `old_string` / `new_string` 只记录 `<N chars>`，不保存文件正文；其他字符串先脱敏再截断到 200 字符
+- 脱敏规则：`api_key` / `token` / `secret` / `password` 赋值（`=` 或 `:`）、`Bearer <token>`、`sk-<...>` 都会替换为 `***`
+- 日志达到 5 MB 时轮转为 `audit.jsonl.1`（只保留一份旧文件）；写入后在支持的系统上设置 `0o600` 权限
 - `audit_log = false` 可关闭审计；`mini eval` 默认不写审计日志
 - 审计写入失败不会阻断工具调用
 
@@ -255,13 +261,14 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 ```
 <workspace>/
 ├── AGENTS.md
+├── .mcp.json
 ├── skills/<name>/SKILL.md
 └── prompts/<name>.md
 ```
 
 - `SKILL.md` 支持 `---` frontmatter（`name` / `description`），Skills 以索引形式进入系统提示词，模型可自行读取正文
 - 提示模板支持 `$ARGUMENTS`、`$@`、`$1`..`$9`、`$$`；无参数时原样返回
-- 信任记录在 `~/.mini-agent/trust.json`；交互式启动时若发现项目级资源会询问一次，非交互模式默认忽略并提示
+- 信任记录在 `~/.mini-agent/trust.json`；交互式启动时若发现项目级资源（`AGENTS.md` / `skills` / `prompts` / `.mcp.json`）会询问一次，非交互模式默认忽略并提示
 - trust 只是「允许读取项目内提示词/配置」，不是安全沙箱
 
 ## 子 Agent
@@ -295,8 +302,9 @@ MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（�
 - `timeout_seconds` 控制单次 JSON-RPC 请求超时，默认 30 秒
 - 启动时完成 `initialize` 握手与 `tools/list`，把每个远端工具包装成 `mcp__<server>__<tool>`
 - 协议为行分隔 JSON-RPC 2.0，基于标准库 `asyncio.create_subprocess_exec`，不引入官方 SDK
-- 单个 Server 启动失败只记录 warning 并跳过，不影响其他工具
+- 单个 Server 启动失败只记录 warning 并跳过，不影响其他工具；`.mcp.json` 解析失败或缺少 `mcpServers` 也会记录 warning，请求超时/进程退出信息会附带最后几行 stderr
 - `CodingSession.aclose()` 统一 terminate / kill 子进程；`/mcp` 查看连接状态
+- 已知限制（非目标）：不自动重连、不支持 MCP resources / prompts 能力
 
 ## 会话树
 
@@ -367,7 +375,7 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 | `rename-function` | passed | 5 | 7186 | 4.76s |
 | `search-and-report` | passed | 6 | 9526 | 5.53s |
 
-10/10 passed，总计 67180 tokens、41.25s。可在配置好模型的终端用 `uv run mini eval` 重跑，并用 `--save` / `--compare` 对比。
+10/10 passed，总计 67180 tokens、41.25s。结果已保存为 `docs/eval-baseline-deepseek-chat.json`，可在配置好模型的终端运行 `uv run mini eval --compare docs/eval-baseline-deepseek-chat.json` 与基线对比；重跑全量评测需要开发环境（含 `pytest`，`fix-failing-test` 等任务会执行 `python -m pytest`）以及可用的模型配置（环境变量或 `config.toml`）。
 
 任务文件格式：
 
@@ -411,11 +419,19 @@ uv run ruff format .
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
-uv run pytest -q
+uv run pytest -q --cov --cov-report=term-missing
 uv build
 ```
 
-测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server。
+测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 80%。协作约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告见 [SECURITY.md](SECURITY.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 发布
+
+1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件。
+2. 更新 `CHANGELOG.md`，提交变更。
+3. 打 tag 并推送：`git tag v0.5.0 && git push origin v0.5.0`。
+4. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 tag（去掉前缀 `v`）与 `pyproject.toml` 版本一致，再构建并通过 PyPI trusted publishing 发布。
+5. PyPI trusted publishing 配置：owner/repo 指向托管仓库，workflow 填 `publish.yml`，environment 填 `pypi`。
 
 ## 路线图
 
@@ -437,6 +453,8 @@ uv build
 - [x] 命令策略 / 白名单与审计日志
 - [x] REPL 多行输入与持久化历史
 - [x] 评测扩展至 10 任务与发布准备（LICENSE、元数据、PyPI trusted publishing）
+- [x] 0.5.0 质量加固：信任/策略/审计/流式错误边界、工具与压缩健壮性、Provider 客户端复用与超时配置、MCP 诊断与评测校验、会话清理
+- [x] 工程治理：CHANGELOG / CONTRIBUTING / SECURITY / Issue 与 PR 模板 / Dependabot / 覆盖率门槛 / wheel smoke
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构
@@ -483,12 +501,22 @@ mini-agent/
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
 │       └── evals/             # 评测：models / loader / runner / 10 个内置任务
-├── tests/                     # 255 个 pytest 用例
+├── tests/                     # 284 个 pytest 用例
 │   └── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
-├── docs/design.md             # 设计说明与取舍
-├── .github/workflows/
-│   ├── ci.yml                 # Ubuntu + Windows：lint / format / mypy / pytest / uv build
-│   └── publish.yml            # release 时构建并通过 PyPI trusted publishing 发布
+├── docs/
+│   ├── design.md              # 设计说明与取舍
+│   └── eval-baseline-deepseek-chat.json  # deepseek-chat 10 任务基线
+├── .github/
+│   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml
+│   ├── PULL_REQUEST_TEMPLATE.md
+│   ├── dependabot.yml         # uv 与 github-actions 每周更新
+│   └── workflows/
+│       ├── ci.yml             # Ubuntu + Windows：lint / format / mypy / pytest + 覆盖率 / build / wheel smoke
+│       └── publish.yml        # release 时校验 tag 版本并发布到 PyPI
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+├── SECURITY.md
+├── .editorconfig
 ├── LICENSE                    # MIT
 ├── pyproject.toml
 └── README.md

@@ -25,6 +25,9 @@ jobs:
       - name: Type check
         run: uv run mypy
       - name: Tests
-        run: uv run pytest -q
+        run: uv run pytest -q --cov --cov-report=term-missing
       - name: Build
         run: uv build
+      - name: Wheel smoke
+        shell: bash
+        run: uv run --isolated --no-project --with dist/mini_agent-*.whl mini --version

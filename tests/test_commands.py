@@ -41,7 +41,7 @@ async def test_dispatch_ignores_plain_prompts_and_reports_unknown(tmp_path: Path
     assert await commands.dispatch(session, "hello") is None
     result = await commands.dispatch(session, "/nope")
     assert result is not None
-    assert "unknown command" in (result.output or "")
+    assert "unknown command" in _text(result)
 
 
 async def test_help_lists_commands(tmp_path: Path) -> None:
@@ -51,7 +51,7 @@ async def test_help_lists_commands(tmp_path: Path) -> None:
     result = await commands.dispatch(session, "/help")
 
     assert result is not None
-    output = result.output or ""
+    output = _text(result)
     for name in ("/help", "/usage", "/tools", "/model", "/compact", "/sessions", "/resume"):
         assert name in output
     assert commands.get("/help") is not None
@@ -83,8 +83,8 @@ async def test_usage_and_tools_commands(tmp_path: Path) -> None:
 
     tools = await commands.dispatch(session, "/tools")
     assert tools is not None
-    assert "read" in (tools.output or "")
-    assert "grep" in (tools.output or "")
+    assert "read" in _text(tools)
+    assert "grep" in _text(tools)
 
 
 async def test_history_command_lists_recent_entries(
@@ -110,8 +110,8 @@ async def test_history_command_handles_empty_and_invalid_args(tmp_path: Path) ->
     empty = await commands.dispatch(session, "/history")
     invalid = await commands.dispatch(session, "/history abc")
 
-    assert empty is not None and "no history yet" in (empty.output or "")
-    assert invalid is not None and "usage" in (invalid.output or "")
+    assert empty is not None and "no history yet" in _text(empty)
+    assert invalid is not None and "usage" in _text(invalid)
 
 
 async def test_model_command_updates_provider(tmp_path: Path) -> None:
@@ -143,7 +143,7 @@ async def test_compact_command_rewrites_session(tmp_path: Path) -> None:
     result = await commands.dispatch(session, "/compact")
 
     assert result is not None
-    assert "compacted context" in (result.output or "")
+    assert "compacted context" in _text(result)
     assert session.storage is not None
     stored = JsonlSessionStorage.load(session.storage.path)
     messages = stored.messages()
@@ -158,7 +158,7 @@ async def test_compact_command_reports_nothing_to_compact(tmp_path: Path) -> Non
     result = await commands.dispatch(session, "/compact")
 
     assert result is not None
-    assert "nothing to compact" in (result.output or "")
+    assert "nothing to compact" in _text(result)
 
 
 async def test_new_sessions_and_resume_commands(
@@ -176,11 +176,11 @@ async def test_new_sessions_and_resume_commands(
 
     listing = await commands.dispatch(session, "/sessions")
     assert listing is not None
-    assert "20260101-000000-aaaaaa.jsonl" in (listing.output or "")
+    assert "20260101-000000-aaaaaa.jsonl" in _text(listing)
 
     created = await commands.dispatch(session, "/new")
     assert created is not None
-    assert "new session" in (created.output or "")
+    assert "new session" in _text(created)
     assert session.storage is not None
     assert session.storage.path != first_path
     assert session.storage.path.parent == sessions
@@ -188,23 +188,29 @@ async def test_new_sessions_and_resume_commands(
 
     listing = await commands.dispatch(session, "/sessions")
     assert listing is not None
-    assert "20260101-000000-aaaaaa.jsonl" in (listing.output or "")
-    assert " *" in (listing.output or "")
+    assert "20260101-000000-aaaaaa.jsonl" in _text(listing)
+    assert " *" in _text(listing)
 
     resumed = await commands.dispatch(session, "/resume 20260101")
     assert resumed is not None
-    assert "resumed" in (resumed.output or "")
+    assert "resumed" in _text(resumed)
     assert session.harness.messages == [UserMessage(content="first")]
     assert session.storage is not None
     assert session.storage.path == first_path
 
     missing = await commands.dispatch(session, "/resume nope")
     assert missing is not None
-    assert "session not found" in (missing.output or "")
+    assert "session not found" in _text(missing)
 
     usage = await commands.dispatch(session, "/resume")
     assert usage is not None
-    assert "usage:" in (usage.output or "")
+    assert "usage:" in _text(usage)
+
+
+def _text(result: CommandResult | None) -> str:
+    assert result is not None
+    assert isinstance(result.output, str)
+    return result.output
 
 
 def _render(output: object) -> str:
@@ -225,7 +231,7 @@ async def test_tree_fork_and_label_commands(tmp_path: Path) -> None:
 
     labeled = await commands.dispatch(session, f"/label {user_entry.id} start")
     assert labeled is not None
-    assert "labeled" in (labeled.output or "")
+    assert "labeled" in _text(labeled)
     assert session.storage.labels() == {user_entry.id: "start"}
 
     tree_result = await commands.dispatch(session, "/tree")
@@ -239,20 +245,20 @@ async def test_tree_fork_and_label_commands(tmp_path: Path) -> None:
 
     forked = await commands.dispatch(session, f"/fork {user_entry.id}")
     assert forked is not None
-    assert "forked" in (forked.output or "")
+    assert "forked" in _text(forked)
     assert session.harness.messages == [UserMessage(content="hi")]
 
     missing = await commands.dispatch(session, "/fork zzzz")
     assert missing is not None
-    assert "not found" in (missing.output or "")
+    assert "not found" in _text(missing)
 
     usage = await commands.dispatch(session, "/fork")
     assert usage is not None
-    assert "usage:" in (usage.output or "")
+    assert "usage:" in _text(usage)
 
     bad_label = await commands.dispatch(session, "/label onlyid")
     assert bad_label is not None
-    assert "usage:" in (bad_label.output or "")
+    assert "usage:" in _text(bad_label)
 
 
 async def test_exit_command_requests_shutdown(tmp_path: Path) -> None:

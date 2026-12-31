@@ -1,5 +1,6 @@
 from mini_agent.messages import (
     AssistantMessage,
+    Message,
     ToolCall,
     ToolResultMessage,
     UserMessage,
@@ -10,7 +11,7 @@ from mini_ai.openai_compatible import to_openai_messages
 
 
 def test_message_round_trip() -> None:
-    messages = [
+    messages: list[Message] = [
         UserMessage(content="hello"),
         AssistantMessage(
             content="checking",
@@ -34,7 +35,7 @@ def test_unknown_role_is_rejected() -> None:
 
 
 def test_to_openai_messages_includes_system_and_tool_calls() -> None:
-    history = [
+    history: list[Message] = [
         UserMessage(content="read a.txt"),
         AssistantMessage(
             content="",

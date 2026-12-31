@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.4.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.5.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 目标与非目标
 
@@ -156,21 +156,47 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - PowerShell 脚本包装：开头重置 `$LASTEXITCODE` 并把 `[Console]::OutputEncoding` 设为 UTF-8；结尾根据 `$LASTEXITCODE` / `$?` 还原真实退出码；行首带引号的命令自动加 `&` 调用运算符
 - 工具描述与系统提示词都声明当前 shell 与平台，模型据此选择语法（例如 PowerShell 5.1 用 `;` 而不是 `&&`）
 - 输出解码优先 UTF-8，失败时回退到系统首选编码，避免中文 Windows 下乱码
+- 评测 `command_succeeds` 复用同一套 `resolve_shell()` + `build_shell_command()`，Windows 下与 `bash` 工具行为一致
 
 ### 17. 命令策略与审计日志
 
 - `[policy]` 位于 `config.toml`，`deny_commands` / `allow_commands` 是 Python 正则数组，加载时逐个 `re.compile` 校验，非法正则报 `ConfigError`
 - 匹配对象是 `bash` 工具的 `command`（`re.search`）；`deny` 在所有审批模式（含 `--yolo`）生效且优先于 `allow`；`allow` 仅在 `ask` 模式免确认，不改变 `readonly` 语义
 - 策略与审计都实现在 `make_before_tool_call` 的 hook 里：审批顺序仍为 策略拒绝 → auto 放行 → 白名单放行 → approver；子 Agent 共享同一 hook，因此同样受约束
-- `AuditLog` 追加 JSONL 到 `$MINI_HOME/audit.jsonl`，记录 `ts/tool/decision/reason/arguments/workspace/detail`；参数值截断到 200 字符；写失败静默忽略，不阻断工具调用；`audit_log = false` 可关闭
+- `AuditLog` 追加 JSONL 到 `$MINI_HOME/audit.jsonl`，记录 `ts/tool/call_id/decision/reason/arguments/workspace/detail`，会话启用时附带 `session_id`
+- 审计参数脱敏与裁剪：`content` / `old_string` / `new_string` 只写 `<N chars>`；其余字符串先匹配 `api_key` / `token` / `secret` / `password` 赋值、`Bearer ...`、`sk-...` 替换为 `***`，再截断到 200 字符
+- 日志达到 5 MB 时 `os.replace` 轮转为 `audit.jsonl.1`（只保留一份）；写入后在支持的系统上 `chmod 0o600`；写失败静默忽略，不阻断工具调用；`audit_log = false` 可关闭
+- 审批 `a/always` 的粒度：`bash` 只记住当前命令文本，其他工具记住工具名；避免一次放行 `bash` 等于放行本会话所有命令
 - 策略是防误操作的护栏，不是沙箱（`bash` 仍可执行任意未被正则命中的命令）
 
 ### 18. REPL 多行输入与历史
 
-- 输入行尾为 `\` 时继续读取下一行（提示符 `... `），去掉续行反斜杠后用换行拼接；续行中留空或 EOF 结束本次输入
-- `ReplHistory` 将提交过的非空输入追加到 `$MINI_HOME/history.jsonl`（JSONL 字符串数组，最多 500 条，连续重复去重）
-- 环境提供 `readline` 时在 REPL 启动时把持久化历史同步进 readline（`clear_history` + `add_history`），从而支持上下键；没有 `readline` 的平台仍可用 `/history [count]` 查看历史
+- 输入行尾为 `\` 时继续读取下一行（提示符 `... `），去掉续行反斜杠后用换行拼接；续行中留空结束本次输入；续行中 EOF / Ctrl-C 取消整次输入（返回 `None`），不提交已累积的部分文本
+- `ReplHistory` 将提交过的非空输入追加到 `$MINI_HOME/history.jsonl`（JSONL 字符串数组，最多 500 条，连续重复去重）；`/exit`、`/quit` 不写入历史
+- 环境提供 `readline` 时在 REPL 启动时把持久化历史同步进 readline（`clear_history` + `add_history`），从而支持上下键；Windows 标准库没有 `readline`，上下键历史不可用，但 `/history [count]` 仍可查看历史
 - 多行输入只作用于 REPL 主提示，不影响运行期 steering / `/cancel` 的并发读取
+
+### 19. 工具与运行时健壮性
+
+- `bash` 输出超过 `MAX_OUTPUT_CHARS` 时保留头尾（各一半）并在中间标注省略字符数，避免只看头部丢失最终错误；超时/取消时 Windows 用 `taskkill /F /T /PID` 清理子进程树，POSIX 用 `start_new_session` + `os.killpg` 清理进程组，最后兜底 `process.kill()`
+- `read` 先读前 8KB 检测 NUL 判定二进制；按行流式迭代而不是整文件读入；`start_line` / `end_line` 在读取前校验（拒绝 `bool`、非整数、越界），输出同时受 `MAX_READ_LINES` 与 `MAX_READ_CHARS` 限制
+- `write` 先写入同目录临时文件再 `os.replace`，失败时清理临时文件，避免中断导致半写文件
+- 压缩切分 `safe_split_index` 在最新消息本身超过 `keep_tokens` 时仍保留最新消息并总结更早消息，同时不拆开 assistant(tool_calls) 与其 tool 结果
+- `grep` 的 `glob` 参数用 `PurePosixPath.match` 过滤工作区相对路径，`**/` 前缀额外匹配根目录文件
+- `finish_reason` 从 Provider 透传到 `AgentFinished.finish_reason`，渲染器对 `length` 打印截断警告；SSE chunk 带 `error` 字段时抛不可重试的 `ProviderError`
+
+### 20. Provider 客户端复用与超时配置
+
+- `OpenAICompatibleProvider` 懒创建并复用单个 `httpx.AsyncClient`，避免每次请求重新建连；`aclose()` 关闭并置空客户端，`CodingSession.aclose()` 与 `mini eval` 退出路径负责调用
+- `request_timeout` 配置优先级：`MINI_REQUEST_TIMEOUT` 环境变量 > `config.toml` 的 `request_timeout` > 默认 `120.0`；配置加载时拒绝 `bool` / 非数字 / `<= 0`，`Settings.__post_init__` 再做范围校验
+
+### 21. MCP 诊断、评测校验与会话治理
+
+- `.mcp.json` / `mcp.json` 解析失败、顶层不是对象、缺少 `mcpServers` 时记录 warning（文件路径 + 原因），不再静默忽略；`FileNotFoundError` 仍静默
+- `McpClient` 用 `stderr=PIPE` 后台读取最后 20 行，请求超时与 pending 失败信息附带最后 3 行 stderr，便于定位 Server 启动失败
+- 评测 loader 在加载阶段拒绝空 `[[checks]]`、重复 `task.id`、`[files]` 中绝对路径或含 `..` 的 seed 文件
+- `mini sessions --prune [--keep N]` 删除除最新 N 个之外的主会话文件（不触碰 `subagents/`），`--keep` 必须搭配 `--prune` 且 `>= 1`
+- 已知限制：MCP 不自动重连、不支持 resources / prompts；会话文件维持单写者假设，不提供跨进程锁；`stream_options` 对不兼容端点没有自动降级
 
 ## 错误处理约定
 
@@ -179,10 +205,18 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - Provider 网络/协议错误抛 `ProviderError`，循环转成 `AgentError` 并以 `stop_reason="error"` 结束
 - 配置缺失、会话文件损坏、eval 任务目录缺失在 CLI 层转成友好提示并返回退出码 2
 
+## 已知限制
+
+- 审批、路径校验、命令策略与项目信任都是防误操作护栏，不是 OS 级沙箱
+- MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
+- 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件
+- Windows 标准库没有 `readline`，上下键历史不可用，使用 `/history` 查看
+- 请求体固定发送 `stream_options.include_usage`，不兼容该字段的端点需要代理或后续增加降级开关
+
 ## 后续可以怎么演进
 
 1. **交互增强**：更完整的 follow_up 终端交互（API 已有队列）、历史搜索（Ctrl-R）与编辑体验
 2. **评测扩展**：批量对比不同模型 / 提示词 / 压缩策略，并沉淀真实模型基线
 3. **MCP 扩展**：resources / prompts 能力、按 Server 的并发与重试策略
 4. **配置增强**：项目级配置、配置热重载与 `mini config` 校验命令
-5. **发布**：在 PyPI 配置 trusted publishing 后通过 `publish.yml` 发版
+5. **发布**：在 PyPI 配置 trusted publishing 后通过 `publish.yml` 发版（仓库地址确定后补充 `[project.urls]` 与 SECURITY 报告链接）

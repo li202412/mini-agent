@@ -91,7 +91,7 @@ async def test_provider_reuses_client_until_closed(monkeypatch: pytest.MonkeyPat
     import mini_ai.openai_compatible as module
 
     created: list[int] = []
-    original = module.build_client
+    original = module.build_client  # type: ignore[attr-defined]
 
     def counting_build(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
         created.append(1)

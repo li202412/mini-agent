@@ -249,7 +249,7 @@ async def test_run_task_command_check_uses_resolved_shell(
 ) -> None:
     from mini_coding.evals import runner as runner_module
 
-    original = runner_module.resolve_shell
+    original = runner_module.resolve_shell  # type: ignore[attr-defined]
     calls: list[int] = []
 
     def counting_resolve(platform_name: str | None = None) -> Any:
