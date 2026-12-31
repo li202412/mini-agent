@@ -1,0 +1,34 @@
+[task]
+id = "rename-function"
+prompt = "Rename the function greet to welcome across every file in the workspace, then make sure app.py still runs."
+max_turns = 8
+
+[files]
+"utils.py" = """
+def greet(name):
+    return f"hello {name}"
+"""
+"app.py" = """
+from utils import greet
+
+print(greet("world"))
+"""
+
+[[checks]]
+type = "file_contains"
+path = "utils.py"
+text = "def welcome("
+
+[[checks]]
+type = "file_not_contains"
+path = "utils.py"
+text = "def greet("
+
+[[checks]]
+type = "file_contains"
+path = "app.py"
+text = "welcome("
+
+[[checks]]
+type = "command_succeeds"
+command = "python app.py"

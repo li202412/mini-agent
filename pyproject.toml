@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "mini-agent"
-version = "0.1.0"
-description = "A tiny, readable coding agent written from scratch in Python."
+version = "0.2.0"
+description = "A small, readable coding agent with a zero-dependency kernel, provider layer, and CLI."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

@@ -1,56 +1,55 @@
 # mini-agent
 
-一个从零写的极简 Python Coding Agent：流式调用 OpenAI 兼容模型，循环执行 `read` / `write` / `edit` / `bash` 工具，把会话以 append-only JSONL 持久化，支持上下文自动压缩与 Ctrl+C 取消。
+一个从零写的 Python Coding Agent：流式调用 OpenAI 兼容模型，在「模型 ↔ 工具」循环里读写文件、执行命令，用带分支的 append-only JSONL 会话树持久化，支持上下文压缩、工具审批、Skills / 提示模板、子 Agent、MCP stdio 工具，以及内置评测。
 
-源码约 1400 行（不含测试，测试约 800 行），目标是**小而完整、每一行都能讲清楚**。
+工程上拆成三个包，依赖方向单向、边界由测试守护：
 
-> 设计思想参考了 Pi / Tau 的架构（Agent 循环、流式事件、工具协议、会话持久化），代码为独立实现，未复制上游源码。
+| 包 | 职责 | 依赖 |
+| --- | --- | --- |
+| `mini_agent` | 纯内核：消息、事件、Provider 协议、工具协议、Agent 循环、Harness、会话树 | 仅标准库 |
+| `mini_ai` | 模型接入：OpenAI 兼容流式客户端、错误分类、重试退避、确定性 FakeProvider | `mini_agent` + `httpx` |
+| `mini_coding` | 编码应用层：CodingSession 装配、内置工具、审批、压缩、系统提示词、Skills、信任、子 Agent、MCP、CLI、评测 | 上述两者 + `rich` |
+
+> 设计思想参考了 Pi / Tau 一类 Agent 框架（循环内核、流式事件、工具协议、会话树、分层依赖），代码为独立实现，未复制上游源码。
 
 ## 特性
 
-- **流式事件**：文本、思考（`reasoning_content`）、工具调用全部流式解析，前端按事件渲染
-- **Agent 循环**：多轮模型 ↔ 工具调用、最大轮数限制、未知工具与工具异常回传给模型
-- **4 个内置工具**：`read` / `write` / `edit` / `bash`，文件操作限制在工作目录内
-- **取消传播**：取消令牌贯穿 Provider 流、工具执行；取消时为未完成工具调用补齐结果，保证历史合法
-- **会话持久化**：append-only JSONL（header + message 记录），支持 `--session` 续聊、`--continue` 恢复最近会话、崩溃残留行容错
-- **工具历史修复**：`repair_tool_history` 自动丢弃孤儿结果、为中断的调用补错误结果
-- **上下文压缩**：按 token 估算请求大小，超过阈值时让模型把旧消息摘要成一条消息、保留最近对话原文；切分点不会拆开 tool_call 与其结果；支持 `/compact` 手动触发
-- **可测试性**：`FakeProvider` 确定性重放事件流；httpx `MockTransport` 测 SSE 解析；40+ 用例
+- **三包分层**：`mini_agent` 零外部依赖，`tests/test_architecture.py` 用 AST 断言内核不 import `rich`/`httpx`/`mini_ai`/`mini_coding`
+- **流式事件**：文本、思考（`reasoning_content`）、工具调用全部流式解析；Agent 事件与 Provider 事件分层
+- **纯内核循环**：`run_agent_loop` 只依赖协议与 hook（`before_tool_call`、`on_message`、steering / follow_up），不感知压缩、审批、会话文件
+- **AgentHarness**：唯一状态持有者（消息、steering / follow_up 队列、取消令牌、事件订阅、历史修复），`prompt()` 是异步生成器
+- **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage
+- **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`，`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
+- **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览，`a` 可本会话内放行
+- **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移
+- **上下文压缩**：token 估算触发阈值，旧消息摘要为一条消息并追加 `compaction` 条目，切分点不拆开 tool_call 与结果
+- **系统提示词确定性拼装**：base → 工作区/平台 → 工具约定 → AGENTS.md → Skills 索引
+- **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源需信任
+- **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
+- **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离
+- **评测体系**：TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计
+- **可测试性**：157 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
 
 ## 架构
 
 ```
-              ┌──────────────┐
-  prompt ───▶ │  agent loop  │ ──▶ TextDelta / ToolStarted / ToolFinished / AgentFinished
-              │  (loop.py)   │
-              └──┬────────┬──┘
-                 │        │
-        ┌────────▼──┐  ┌──▼──────────┐
-        │ provider  │  │ tools       │
-        │ (SSE)     │  │ read/write  │
-        └───────────┘  │ edit/bash   │
-                       └─────────────┘
-                 │
-        ┌────────▼────────┐
-        │ session (JSONL) │
-        └─────────────────┘
+                    ┌──────────────────────────────────────────────┐
+                    │                mini_coding                   │
+                    │ CLI / REPL / 命令 / 渲染 / 审批 / 压缩 /      │
+                    │ Skills / 子 Agent / MCP / 评测 / CodingSession│
+                    └───────────────┬──────────────────────────────┘
+                                    │
+              ┌─────────────────────┴─────────────────────┐
+              ▼                                           ▼
+      ┌───────────────┐                          ┌────────────────┐
+      │    mini_ai    │                          │   mini_agent   │
+      │ OpenAI 兼容   │ ───────────────────────▶ │ 循环 / Harness │
+      │ 重试 / 错误   │                          │ 事件 / 工具协议│
+      │ FakeProvider  │                          │ 会话树存储     │
+      └───────────────┘                          └────────────────┘
 ```
 
-模块职责：
-
-| 模块 | 职责 |
-| --- | --- |
-| `config.py` | 环境变量 / 参数解析为不可变 `Settings` |
-| `messages.py` | 消息模型（user / assistant / tool）与 OpenAI 线格式转换 |
-| `events.py` | Provider 事件与 Agent 事件定义 |
-| `provider.py` | `Provider` 协议、OpenAI 兼容流式实现、`FakeProvider` |
-| `loop.py` | Agent 循环、工具调度、取消竞速、历史修复、自动压缩触发 |
-| `compaction.py` | token 估算、安全切分点、调用模型生成摘要并替换旧消息 |
-| `tools/` | 工具协议、注册表、文件与 shell 工具 |
-| `session.py` | JSONL 会话读写与原子重写 |
-| `cancel.py` | 取消令牌 |
-| `render.py` | rich 终端渲染 |
-| `cli.py` | 参数解析、单次执行与交互式 REPL |
+依赖方向固定为 `mini_coding → mini_ai → mini_agent`，内核只依赖标准库。
 
 ## 快速开始
 
@@ -61,14 +60,20 @@ uv sync
 export OPENAI_API_KEY=sk-...        # PowerShell: $env:OPENAI_API_KEY = "sk-..."
 
 # 单次执行
-uv run mini "解释一下这个项目的结构"
+uv run mini "读一下 README.md 并总结"
 
-# 交互式对话（输入 /compact 手动压缩上下文，exit / quit 退出）
+# 交互式 REPL（/help 查看斜杠命令，exit / quit 退出）
 uv run mini
 
-# 指定模型 / 工作目录 / 会话文件
-uv run mini --model gpt-4o-mini --cwd . --session .mini-agent/demo.jsonl "读一下 README.md 并总结"
+# 自动放行所有工具（适合受控目录或演示）
+uv run mini --yolo --cwd . "修复 math_utils.py 的 off-by-one"
+
+# 继续最近一次会话 / 指定会话文件
 uv run mini --continue
+uv run mini --session .mini-agent/demo.jsonl "继续刚才的任务"
+
+# 只读模式：只允许 read / glob / grep
+uv run mini --readonly "梳理一下项目结构"
 ```
 
 兼容任意 OpenAI 格式接口（DeepSeek、通义、Ollama、vLLM 等）：
@@ -87,7 +92,9 @@ uv run mini "帮我写一个快排"
 | `OPENAI_API_KEY` / `MINI_API_KEY` | API Key（`MINI_API_KEY` 优先） | 无 |
 | `MINI_BASE_URL` | OpenAI 兼容接口地址 | `https://api.openai.com/v1` |
 | `MINI_MODEL` | 模型名 | `gpt-4o-mini` |
-| `MINI_CONTEXT_LIMIT` | 上下文窗口 token 预算（超过 80% 自动压缩） | `128000` |
+| `MINI_CONTEXT_LIMIT` | 上下文 token 预算（超过 80% 自动压缩） | `128000` |
+| `MINI_APPROVAL` | 审批模式：`ask` / `auto` / `readonly` | `ask` |
+| `MINI_HOME` | 用户级状态目录（会话、信任、Skills 等） | `~/.mini-agent` |
 
 ### 命令行参数
 
@@ -99,10 +106,39 @@ uv run mini "帮我写一个快排"
 | `--session PATH` | 指定会话文件（不存在则创建） |
 | `--continue` | 恢复最近的会话 |
 | `--max-turns N` | 每次提问最大模型轮数（默认 12） |
-| `--context-limit N` | 上下文 token 预算（覆盖 `MINI_CONTEXT_LIMIT`） |
+| `--context-limit N` | 上下文 token 预算 |
 | `--no-compact` | 关闭自动上下文压缩 |
 | `--no-session` | 不落盘 |
+| `--no-retry` | 关闭 Provider 重试 |
+| `--no-agents-md` | 不加载 AGENTS.md |
+| `--yolo` | 等价于审批模式 `auto` |
+| `--readonly` | 等价于审批模式 `readonly` |
 | `--version` | 版本 |
+
+子命令：
+
+- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC]`：运行评测
+- `mini sessions`：列出已保存的会话文件
+
+### 斜杠命令
+
+| 命令 | 说明 |
+| --- | --- |
+| `/help` | 列出所有命令 |
+| `/usage` | 当前会话累计 token 与轮数 |
+| `/tools` | 列出当前注册的工具（含 `agent` 与 `mcp__*`） |
+| `/skills` | 列出可用 Skills |
+| `/mcp` | 列出已连接的 MCP Server 与工具 |
+| `/prompt [name] [args]` | 列出或展开提示模板并发送给模型 |
+| `/model [name]` | 查看或切换模型（写入 `model_change` 条目） |
+| `/compact` | 手动压缩上下文（追加 `compaction` 条目） |
+| `/tree` | 以 rich Tree 展示会话树（活动路径高亮） |
+| `/fork <entry-id>` | 切换活动叶节点到历史条目并重放消息 |
+| `/label <entry-id> <text>` | 给条目打标签 |
+| `/new` | 新建会话文件并切换 |
+| `/sessions` | 列出历史会话文件 |
+| `/resume <id\|number>` | 恢复历史会话 |
+| `/exit` / `/quit` | 退出 |
 
 ## 工具
 
@@ -112,59 +148,237 @@ uv run mini "帮我写一个快排"
 | `write` | `path`, `content` | 创建或覆盖文件，自动建父目录 |
 | `edit` | `path`, `old_string`, `new_string`, `replace_all?` | 精确替换；多处匹配需 `replace_all` |
 | `bash` | `command`, `timeout_seconds?` | 在工作目录执行命令，默认 60s 超时，输出截断 |
+| `glob` | `pattern`, `path?` | 按通配符查找文件，最多 200 条结果 |
+| `grep` | `pattern`, `path?`, `glob?` | 正则搜索文件内容，最多 50 条匹配，跳过 `.git`/`.venv`/`__pycache__` |
+| `agent` | `task`, `agent?` (`explore` \| `general`) | 子 Agent 工具，见下文 |
+| `mcp__<server>__<tool>` | 由远端 MCP Server 定义 | MCP 工具，见下文 |
 
-所有文件路径都会 `resolve()` 后校验必须位于工作目录内，防止 `../` 越界。
+所有文件路径都会 `resolve()` 后校验必须位于工作目录内，防止 `../` 越界。注意：这不是沙箱，`bash` 仍可执行任意命令。
 
-## 会话格式
+## 审批模式
 
-```jsonl
-{"type":"meta","version":1,"id":"...","created_at":"...","model":"gpt-4o-mini","workspace":"..."}
-{"type":"message","message":{"role":"user","content":"..."}}
-{"type":"message","message":{"role":"assistant","content":"","tool_calls":[...]}}
-{"type":"message","message":{"role":"tool","tool_call_id":"...","name":"read","content":"..."}}
+| 模式 | 只读工具（`read` / `glob` / `grep`） | 其他工具（`write` / `edit` / `bash` / `agent` / `mcp__*`） |
+| --- | --- | --- |
+| `ask`（默认） | 自动放行 | 弹出确认；输入 `a` / `always` 在本进程内记住放行 |
+| `auto`（`--yolo`） | 放行 | 放行 |
+| `readonly`（`--readonly`） | 放行 | 拒绝并回传错误给模型 |
+
+- 审批通过内核的 `before_tool_call` hook 注入，循环本身不写策略
+- `write` / `edit` 会先展示 unified diff（截断 60 行），`bash` 展示 `$ command`，`mcp__*` 展示 JSON 参数
+- 非交互场景（单次执行）默认拒绝非只读调用，并提示使用 `--yolo`
+- 子 Agent 在父级审批 `agent` 调用后，其内部工具调用共享同一审批 hook；`explore` 子 Agent 本身只有只读工具
+
+## Skills、提示模板与项目信任
+
+用户级资源位于 `~/.mini-agent/`（或 `MINI_HOME`），始终加载：
+
+```
+~/.mini-agent/
+├── AGENTS.md
+├── skills/<name>/SKILL.md
+└── prompts/<name>.md
 ```
 
-- 每条消息追加后 `flush + fsync`
-- 加载时容忍最后一行被截断（崩溃残留），中间损坏则报错
-- `rewrite()` 用临时文件 + `os.replace` 原子重写（用于历史修复与压缩后落盘）
+项目级资源位于工作目录，**只有工作区被信任后才加载**：
+
+```
+<workspace>/
+├── AGENTS.md
+├── skills/<name>/SKILL.md
+└── prompts/<name>.md
+```
+
+- `SKILL.md` 支持 `---` frontmatter（`name` / `description`），Skills 以索引形式进入系统提示词，模型可自行读取正文
+- 提示模板支持 `$ARGUMENTS`、`$@`、`$1`..`$9`、`$$`；无参数时原样返回
+- 信任记录在 `~/.mini-agent/trust.json`；交互式启动时若发现项目级资源会询问一次，非交互模式默认忽略并提示
+- trust 只是「允许读取项目内提示词/配置」，不是安全沙箱
+
+## 子 Agent
+
+`agent` 工具把一个聚焦子任务交给独立上下文的子 Agent：
+
+- 子 Agent 使用独立的 `AgentHarness`、独立消息历史、独立会话文件（`~/.mini-agent/sessions/subagents/*.jsonl`），不继承父消息
+- `explore`：只读工具集（`read` / `glob` / `grep`）；`general`：完整工具集，并在深度允许时带上 `agent` 自身
+- 默认子任务最大 8 轮（`SUBAGENT_MAX_TURNS`），最大嵌套深度 2（`MAX_SUBAGENT_DEPTH`）
+- 子 Agent 开始 / 结束通过 `SubagentStarted` / `SubagentFinished` 事件通知父渲染器
+- 父级取消时子任务随之取消，最终只把最后一条助手消息作为摘要返回给父模型
+
+## MCP 配置
+
+用户级配置文件 `~/.mini-agent/mcp.json` 始终加载；项目级 `<workspace>/.mcp.json` 仅在信任后加载：
+
+```json
+{
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
+      "env": {"NODE_NO_WARNINGS": "1"}
+    }
+  }
+}
+```
+
+- 启动时完成 `initialize` 握手与 `tools/list`，把每个远端工具包装成 `mcp__<server>__<tool>`
+- 协议为行分隔 JSON-RPC 2.0，基于标准库 `asyncio.create_subprocess_exec`，不引入官方 SDK
+- 单个 Server 启动失败只记录 warning 并跳过，不影响其他工具
+- `CodingSession.aclose()` 统一 terminate / kill 子进程；`/mcp` 查看连接状态
+
+## 会话树
+
+会话文件是 append-only JSONL，v2 每条 entry 都有 `id`、`parent_id`、`kind`：
+
+```jsonl
+{"type":"meta","version":2,"id":"...","created_at":"...","model":"gpt-4o-mini","workspace":"..."}
+{"type":"entry","id":"a1","parent_id":null,"kind":"message","ts":"...","payload":{"message":{...}}}
+{"type":"entry","id":"b2","parent_id":"a1","kind":"message","ts":"...","payload":{"message":{...}}}
+{"type":"entry","id":"c3","parent_id":"b2","kind":"compaction","ts":"...","payload":{"summary":"...","kept_count":2}}
+```
+
+- `kind`：`message` / `compaction` / `label` / `leaf` / `model_change`
+- 重放时沿活动路径处理：`compaction` 变为「摘要消息 + 末尾 `kept_count` 条消息」，`label` / `leaf` / `model_change` 不影响消息
+- 当前活动叶节点始终是文件最后一条 entry；`/fork` 追加 `leaf` 条目指向历史节点，分支各自压缩互不影响
+- v1 会话文件加载时在内存建链并原子重写为 v2
+- 每条 entry 追加后 `flush + fsync`；加载时容忍最后一行截断，中间损坏报错
+- `repair_tool_history` 在加载与中断后修复悬空 tool_call / 孤儿结果
+
+## 上下文压缩
+
+- 估算 `system prompt + 工具 schema + 历史` 的 token，超过 `context_limit × 0.8` 时在请求前自动压缩；也可 `/compact` 手动触发
+- 切分点从最新消息往前累计到 `keep_tokens`，不会拆开 assistant(tool_calls) 与其 tool 结果
+- 摘要请求复用同一 Provider，结果作为一条 user 摘要消息放回历史开头，并在会话树追加 `compaction` 条目
+- 压缩失败的摘要请求只发出 `AgentError`，不终止当前对话
+
+## 评测
+
+内置 4 个任务（`src/mini_coding/evals/tasks/*.toml`）：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过。
+
+```bash
+uv run mini eval                      # rich 表格 + 汇总
+uv run mini eval --filter rename      # 按任务 id 子串过滤
+uv run mini eval --json               # JSON 输出，便于脚本处理
+uv run mini eval --tasks ./my-tasks --timeout 120
+```
+
+示例输出：
+
+```
+             mini-agent evals
+┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━━┓
+┃ task               ┃ status ┃ turns ┃ tokens ┃ time  ┃ details ┃
+┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━━┩
+│ fix-off-by-one     │ passed │     2 │   1234 │ 2.10s │ -       │
+│ create-config      │ passed │     2 │    980 │ 1.80s │ -       │
+│ rename-function    │ passed │     4 │   2210 │ 4.30s │ -       │
+│ fix-failing-test   │ failed │     8 │   5012 │ 9.90s │ ...     │
+└────────────────────┴────────┴───────┴────────┴───────┴─────────┘
+3/4 passed  tokens=9436  time=18.10s
+```
+
+任务文件格式：
+
+```toml
+[task]
+id = "fix-off-by-one"
+prompt = "Fix the off-by-one bug in math_utils.py so add(a, b) returns the sum of a and b."
+max_turns = 6
+
+[files]
+"math_utils.py" = """
+def add(a, b):
+    return a + b + 1
+"""
+
+[[checks]]
+type = "file_contains"
+path = "math_utils.py"
+text = "return a + b"
+
+[[checks]]
+type = "file_not_contains"
+path = "math_utils.py"
+text = "a + b + 1"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"
+```
+
+- 检查类型：`file_exists`、`file_contains`、`file_not_contains`、`command_succeeds`（`python ...` 自动替换为当前解释器）
+- 每个任务在独立临时工作区运行，统计 `turns`、`usage`、`duration_seconds`、`stop_reason`、失败检查详情
+- 退出码：全部通过 0，有失败 1，加载/配置错误 2
 
 ## 开发
 
 ```bash
 uv sync
-uv run pytest -q
+uv run ruff format .
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
+uv run pytest -q
+uv build
 ```
 
-测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE 响应，循环用 `FakeProvider` 重放事件。
+测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server。
 
 ## 路线图
 
-- [x] 上下文自动压缩（token 估算 + 摘要）
-- [ ] 命令审批 / 白名单（bash 执行前确认）
-- [ ] 简单 TUI（Textual）或更好的 diff 展示
-- [ ] 重试与退避（429 / 5xx）
-- [ ] 小型评测脚本（若干编码任务对比模型成功率与耗时）
+- [x] 三包分层与 AgentHarness / CodingSession
+- [x] 重试退避、错误分类、usage 统计
+- [x] 系统提示词与 AGENTS.md、glob / grep 工具
+- [x] 工具审批 hook、diff 预览、斜杠命令
+- [x] 会话树、分叉、标签、压缩条目、v1 迁移
+- [x] Skills、提示模板、项目信任
+- [x] 子 Agent 工具
+- [x] MCP stdio 客户端
+- [x] 内置评测与文档
+- [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构
 
 ```
 mini-agent/
-├── src/mini_agent/
-│   ├── cli.py          # 命令行入口
-│   ├── config.py       # 配置
-│   ├── cancel.py       # 取消令牌
-│   ├── messages.py     # 消息模型
-│   ├── events.py       # 事件定义
-│   ├── provider.py     # Provider 协议 + OpenAI 兼容实现 + FakeProvider
-│   ├── loop.py         # Agent 循环 + 历史修复
-│   ├── compaction.py   # token 估算 + 上下文压缩
-│   ├── session.py      # JSONL 会话
-│   ├── render.py       # rich 渲染
-│   └── tools/          # 工具（fs / shell）
-├── tests/              # pytest 测试
-├── docs/design.md      # 设计说明与取舍
-└── .github/workflows/  # CI
+├── src/
+│   ├── mini_agent/            # 零外部依赖内核
+│   │   ├── cancel.py          # 取消令牌
+│   │   ├── events.py          # Agent 事件（含子 Agent 事件）
+│   │   ├── harness.py         # AgentHarness：消息/队列/取消/订阅/修复
+│   │   ├── loop.py            # run_agent_loop：纯内核循环 + 工具事件转发
+│   │   ├── messages.py        # 消息模型与线格式
+│   │   ├── provider.py        # Provider 协议与 ProviderError 基类
+│   │   ├── provider_events.py # Provider 流式事件
+│   │   ├── tool_history.py    # tool_call / tool_result 配对修复
+│   │   ├── tools.py           # ToolContext / ToolRegistry / AgentTool
+│   │   ├── usage.py           # Usage
+│   │   └── session/           # 会话树：entries / tree / memory / jsonl / storage
+│   ├── mini_ai/               # 模型接入层
+│   │   ├── errors.py          # ProviderError（status / retryable / retry_after）
+│   │   ├── env.py             # 环境变量读取
+│   │   ├── http.py            # httpx 客户端封装
+│   │   ├── retry.py           # 重试策略与可取消退避
+│   │   ├── stream.py          # SSE 流解析
+│   │   ├── openai_compatible.py
+│   │   └── fake.py            # FakeProvider
+│   └── mini_coding/           # 编码应用层
+│       ├── approvals.py       # 审批策略 / 预览 / before_tool_call
+│       ├── cli.py             # 入口、REPL、eval / sessions 子命令
+│       ├── commands.py        # 斜杠命令注册表
+│       ├── config.py          # Settings
+│       ├── context_window.py  # token 估算与压缩
+│       ├── mcp.py             # MCP stdio 客户端与工具适配
+│       ├── paths.py           # 会话/子 Agent/用户目录
+│       ├── render.py          # rich 渲染
+│       ├── resources.py       # Skills / 提示模板
+│       ├── session.py         # CodingSession 装配
+│       ├── subagent.py        # 子 Agent 工具
+│       ├── system_prompt.py   # 系统提示词拼装
+│       ├── tools.py           # 内置编码工具
+│       ├── trust.py           # 项目信任存储
+│       └── evals/             # 评测：models / loader / runner / tasks/*.toml
+├── tests/                     # 157 个 pytest 用例
+├── docs/design.md             # 设计说明与取舍
+├── .github/workflows/ci.yml   # lint / format / mypy / pytest / uv build
+├── pyproject.toml
+└── README.md
 ```

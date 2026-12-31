@@ -1,0 +1,12 @@
+[task]
+id = "create-config"
+prompt = 'Create config.json in the workspace with a JSON object containing name="mini" and version=2.'
+max_turns = 4
+
+[[checks]]
+type = "file_exists"
+path = "config.json"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -c \"import json; d = json.load(open('config.json')); assert d['name'] == 'mini' and d['version'] == 2\""

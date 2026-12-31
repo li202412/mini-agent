@@ -13,6 +13,7 @@ from mini_agent.events import ToolStarted
 from mini_agent.messages import ToolCall
 from mini_agent.tools import ToolContext
 from mini_ai.fake import FakeProvider
+from mini_coding.commands import default_commands
 from mini_coding.config import Settings
 from mini_coding.mcp import (
     McpClient,
@@ -287,6 +288,12 @@ async def test_coding_session_registers_and_closes_mcp_tools(
         )
         assert result.content == "echo: hi"
         assert len(session.mcp_clients) == 1
+
+        command_result = await default_commands().dispatch(session, "/mcp")
+        assert command_result is not None
+        assert isinstance(command_result.output, str)
+        assert "fake" in command_result.output
+        assert "mcp__fake__echo" in command_result.output
     finally:
         await session.aclose()
     assert session.mcp_clients == []

@@ -1,0 +1,26 @@
+[task]
+id = "fix-failing-test"
+prompt = "Run the test suite and fix calculator.py so every test passes."
+max_turns = 8
+
+[files]
+"calculator.py" = """
+def multiply(a, b):
+    return a + b
+"""
+"test_calculator.py" = """
+from calculator import multiply
+
+
+def test_multiply():
+    assert multiply(3, 4) == 12
+"""
+
+[[checks]]
+type = "file_contains"
+path = "calculator.py"
+text = "a * b"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"

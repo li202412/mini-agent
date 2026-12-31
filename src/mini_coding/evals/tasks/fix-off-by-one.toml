@@ -1,0 +1,20 @@
+[task]
+id = "fix-off-by-one"
+prompt = "Fix the off-by-one bug in math_utils.py so add(a, b) returns the sum of a and b."
+max_turns = 6
+
+[files]
+"math_utils.py" = """
+def add(a, b):
+    return a + b + 1
+"""
+
+[[checks]]
+type = "file_contains"
+path = "math_utils.py"
+text = "return a + b"
+
+[[checks]]
+type = "file_not_contains"
+path = "math_utils.py"
+text = "a + b + 1"

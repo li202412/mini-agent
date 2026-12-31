@@ -1,0 +1,400 @@
+import asyncio
+import io
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+from rich.console import Console
+
+from mini_agent.cancel import CancelToken
+from mini_agent.messages import Message, ToolCall, UserMessage
+from mini_agent.provider_events import ProviderDone, ProviderEvent, TextDelta, ToolCallReady
+from mini_agent.usage import Usage
+from mini_ai.fake import FakeProvider
+from mini_coding.cli import main
+from mini_coding.evals import (
+    CommandSucceeds,
+    EvalResult,
+    EvalTask,
+    FileContains,
+    FileExists,
+    FileNotContains,
+    default_tasks_dir,
+    load_task_file,
+    load_tasks,
+    render_report,
+    results_to_json,
+    run_eval,
+    run_task,
+)
+
+
+def _tool_call(call_id: str, name: str, arguments: dict[str, Any]) -> ProviderEvent:
+    return ToolCallReady(ToolCall(id=call_id, name=name, arguments=arguments))
+
+
+def _factory(provider: FakeProvider) -> Any:
+    def create(_settings: Any) -> FakeProvider:
+        return provider
+
+    return create
+
+
+def test_load_default_tasks() -> None:
+    tasks = load_tasks(default_tasks_dir())
+
+    assert len(tasks) >= 4
+    ids = [task.id for task in tasks]
+    assert len(ids) == len(set(ids))
+    for task in tasks:
+        assert task.prompt
+        assert task.checks
+    assert any(task.files for task in tasks)
+    assert any(isinstance(check, CommandSucceeds) for task in tasks for check in task.checks)
+
+
+def test_load_task_file_parses_files_and_checks(tmp_path: Path) -> None:
+    task_file = tmp_path / "demo.toml"
+    task_file.write_text(
+        """
+[task]
+id = "demo"
+prompt = "do it"
+max_turns = 3
+
+[files]
+"a.txt" = "hello"
+
+[[checks]]
+type = "file_exists"
+path = "a.txt"
+
+[[checks]]
+type = "file_contains"
+path = "a.txt"
+text = "hello"
+
+[[checks]]
+type = "file_not_contains"
+path = "a.txt"
+text = "bye"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -c \\"print('ok')\\""
+timeout_seconds = 5
+""",
+        encoding="utf-8",
+    )
+
+    task = load_task_file(task_file)
+
+    assert task.id == "demo"
+    assert task.prompt == "do it"
+    assert task.max_turns == 3
+    assert task.files == {"a.txt": "hello"}
+    assert task.checks == (
+        FileExists("a.txt"),
+        FileContains("a.txt", "hello"),
+        FileNotContains("a.txt", "bye"),
+        CommandSucceeds("python -c \"print('ok')\"", 5),
+    )
+    assert load_tasks(tmp_path) == [task]
+
+
+def test_loader_rejects_unknown_check_type(tmp_path: Path) -> None:
+    task_file = tmp_path / "bad.toml"
+    task_file.write_text(
+        """
+[task]
+id = "bad"
+prompt = "do it"
+
+[[checks]]
+type = "mystery"
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="unknown check type"):
+        load_task_file(task_file)
+
+
+def test_loader_rejects_missing_directory(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="not found"):
+        load_tasks(tmp_path / "missing")
+
+
+async def test_run_task_passes_and_collects_stats() -> None:
+    task = EvalTask(
+        id="pass-task",
+        prompt="say done",
+        files={"note.txt": "hello world"},
+        checks=(
+            FileExists("note.txt"),
+            FileContains("note.txt", "hello"),
+            FileNotContains("note.txt", "goodbye"),
+            CommandSucceeds("python -c \"print('ok')\""),
+        ),
+    )
+    provider = FakeProvider(
+        script=[[TextDelta("done"), ProviderDone(usage=Usage(input_tokens=10, output_tokens=5))]]
+    )
+
+    result = await run_task(task, provider)
+
+    assert result.passed
+    assert result.stop_reason == "completed"
+    assert result.turns == 1
+    assert result.usage == Usage(input_tokens=10, output_tokens=5)
+    assert result.error is None
+    assert all(check.passed for check in result.checks)
+    assert result.duration_seconds >= 0
+    assert provider.requests[0].messages == [UserMessage(content="say done")]
+
+
+async def test_run_task_executes_tool_calls(tmp_path: Path) -> None:
+    task = EvalTask(
+        id="write-task",
+        prompt="create out.txt",
+        checks=(FileContains("out.txt", "created"),),
+    )
+    provider = FakeProvider(
+        script=[
+            [_tool_call("c1", "write", {"path": "out.txt", "content": "created"}), ProviderDone()],
+            [TextDelta("created it"), ProviderDone()],
+        ]
+    )
+
+    result = await run_task(task, provider)
+
+    assert result.passed
+    assert result.turns == 2
+    assert not (tmp_path / "out.txt").exists()
+
+
+async def test_run_task_fails_when_check_fails() -> None:
+    task = EvalTask(
+        id="fail-task",
+        prompt="say done",
+        checks=(FileExists("missing.txt"),),
+    )
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    result = await run_task(task, provider)
+
+    assert not result.passed
+    assert result.stop_reason == "completed"
+    assert result.checks[0].passed is False
+    assert result.checks[0].detail == "missing"
+
+
+async def test_run_task_command_check_failure_reports_output() -> None:
+    task = EvalTask(
+        id="cmd-fail",
+        prompt="say done",
+        checks=(CommandSucceeds("python -c \"import sys; print('boom'); sys.exit(3)\""),),
+    )
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    result = await run_task(task, provider)
+
+    assert not result.passed
+    assert "boom" in result.checks[0].detail
+
+
+async def test_run_task_timeout_reports_error() -> None:
+    class SlowProvider:
+        async def stream(
+            self,
+            messages: list[Message],
+            *,
+            system_prompt: str,
+            tools: list[dict[str, Any]],
+            cancel: CancelToken,
+        ) -> AsyncIterator[ProviderEvent]:
+            await asyncio.sleep(1)
+            yield ProviderDone()
+
+    task = EvalTask(id="slow", prompt="wait")
+
+    result = await run_task(task, SlowProvider(), timeout=0.05)
+
+    assert not result.passed
+    assert result.error is not None
+    assert "timed out" in result.error
+
+
+async def test_run_eval_report_and_json() -> None:
+    tasks = [
+        EvalTask(
+            id="seeded",
+            prompt="say done",
+            files={"good.txt": "x"},
+            checks=(FileExists("good.txt"),),
+        ),
+        EvalTask(
+            id="bad",
+            prompt="say done",
+            checks=(FileExists("missing.txt"),),
+        ),
+    ]
+    provider = FakeProvider(
+        script=[
+            [TextDelta("done"), ProviderDone(usage=Usage(input_tokens=3, output_tokens=2))],
+            [TextDelta("done"), ProviderDone(usage=Usage(input_tokens=4, output_tokens=1))],
+        ]
+    )
+
+    results = await run_eval(tasks, provider)
+
+    assert [result.passed for result in results] == [True, False]
+    assert results[0].usage == Usage(input_tokens=3, output_tokens=2)
+
+    buffer = io.StringIO()
+    render_report(results, Console(file=buffer, width=200))
+    output = buffer.getvalue()
+    assert "seeded" in output
+    assert "bad" in output
+    assert "1/2 passed" in output
+
+    payload = json.loads(results_to_json(results))
+    assert [item["task_id"] for item in payload] == ["seeded", "bad"]
+    assert payload[0]["passed"] is True
+    assert payload[1]["checks"][0] == {
+        "description": "missing.txt exists",
+        "passed": False,
+        "detail": "missing",
+    }
+    assert payload[0]["usage"] == {"input_tokens": 3, "output_tokens": 2, "total": 5}
+
+
+def test_results_to_json_serializes_error() -> None:
+    result = EvalResult(
+        task_id="t",
+        passed=False,
+        checks=(),
+        stop_reason="error",
+        turns=0,
+        usage=Usage(input_tokens=1, output_tokens=2),
+        duration_seconds=0.1234,
+        error="boom",
+    )
+
+    payload = json.loads(results_to_json([result]))
+
+    assert payload[0]["error"] == "boom"
+    assert payload[0]["duration_seconds"] == 0.123
+    assert payload[0]["usage"]["total"] == 3
+
+
+def _write_task_dir(tmp_path: Path) -> Path:
+    directory = tmp_path / "tasks"
+    directory.mkdir()
+    (directory / "pass.toml").write_text(
+        """
+[task]
+id = "pass-task"
+prompt = "say done"
+max_turns = 3
+
+[files]
+"ready.txt" = "ready"
+
+[[checks]]
+type = "file_exists"
+path = "ready.txt"
+""",
+        encoding="utf-8",
+    )
+    (directory / "fail.toml").write_text(
+        """
+[task]
+id = "fail-task"
+prompt = "say done"
+max_turns = 3
+
+[[checks]]
+type = "file_exists"
+path = "missing.txt"
+""",
+        encoding="utf-8",
+    )
+    return directory
+
+
+def test_cli_eval_json_and_exit_codes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tasks_dir = _write_task_dir(tmp_path)
+    provider = FakeProvider(
+        script=[
+            [TextDelta("done"), ProviderDone(usage=Usage(input_tokens=2, output_tokens=1))],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+
+    code = main(["eval", "--tasks", str(tasks_dir), "--json"], provider_factory=_factory(provider))
+
+    payload = json.loads(capsys.readouterr().out)
+    assert code == 1
+    assert [(item["task_id"], item["passed"]) for item in payload] == [
+        ("fail-task", False),
+        ("pass-task", True),
+    ]
+
+    filtered_provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+    code = main(
+        ["eval", "--tasks", str(tasks_dir), "--filter", "pass", "--json"],
+        provider_factory=_factory(filtered_provider),
+    )
+    filtered = json.loads(capsys.readouterr().out)
+    assert code == 0
+    assert [item["task_id"] for item in filtered] == ["pass-task"]
+
+
+def test_cli_eval_report_and_help(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tasks_dir = _write_task_dir(tmp_path)
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    code = main(
+        ["eval", "--tasks", str(tasks_dir), "--filter", "pass"],
+        provider_factory=_factory(provider),
+    )
+
+    output = capsys.readouterr().out
+    assert code == 0
+    assert "pass-task" in output
+    assert "1/1 passed" in output
+
+    with pytest.raises(SystemExit) as exc:
+        main(["eval", "--help"])
+    assert exc.value.code == 0
+    assert "--tasks" in capsys.readouterr().out
+
+
+def test_cli_eval_reports_missing_tasks_dir(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    code = main(["eval", "--tasks", str(tmp_path / "nope")])
+
+    assert code == 2
+    assert "not found" in capsys.readouterr().out
+
+
+def test_cli_sessions_subcommand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("MINI_HOME", str(home))
+
+    assert main(["sessions"]) == 0
+    assert "no sessions yet" in capsys.readouterr().out
+
+    sessions = home / "sessions"
+    sessions.mkdir(parents=True)
+    saved = sessions / "20260101-000000-abcdef.jsonl"
+    saved.write_text("", encoding="utf-8")
+
+    assert main(["sessions"]) == 0
+    assert saved.name in capsys.readouterr().out

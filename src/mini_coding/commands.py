@@ -191,6 +191,19 @@ async def _skills(session: CodingSession, args: str) -> CommandResult:
     return CommandResult(output="skills:\n" + "\n".join(lines))
 
 
+async def _mcp(session: CodingSession, args: str) -> CommandResult:
+    if not session.mcp_clients:
+        return CommandResult(output="[dim]no MCP servers connected[/]")
+    lines: list[str] = []
+    for client in session.mcp_clients:
+        command = " ".join([client.config.command, *client.config.args]).strip()
+        lines.append(f"- {client.config.name}: {command}")
+    mcp_tools = [name for name in session.tools.names() if name.startswith("mcp__")]
+    if mcp_tools:
+        lines.append("tools: " + ", ".join(mcp_tools))
+    return CommandResult(output="mcp:\n" + "\n".join(lines))
+
+
 async def _prompt(session: CodingSession, args: str) -> CommandResult:
     parts = args.split(maxsplit=1)
     if not parts:
@@ -299,6 +312,7 @@ def default_commands() -> CommandRegistry:
     registry.register("/usage", _usage, help="show token usage for this session")
     registry.register("/tools", _tools, help="list available tools")
     registry.register("/skills", _skills, help="list available skills")
+    registry.register("/mcp", _mcp, help="list connected MCP servers and tools")
     registry.register("/prompt", _prompt, help="run a prompt template: /prompt <name> [args]")
     registry.register("/model", _model, help="show or switch the model: /model [name]")
     registry.register("/compact", _compact, help="summarize older messages to free context")

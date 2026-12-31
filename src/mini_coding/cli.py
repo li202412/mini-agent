@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -17,7 +18,14 @@ from mini_ai.retry import RetryPolicy
 from mini_coding.approvals import make_approver
 from mini_coding.commands import CommandRegistry, default_commands
 from mini_coding.config import DEFAULT_BASE_URL, ConfigError, Settings, load_settings
-from mini_coding.paths import latest_session_path, new_session_path
+from mini_coding.evals import (
+    default_tasks_dir,
+    load_tasks,
+    render_report,
+    results_to_json,
+    run_eval,
+)
+from mini_coding.paths import latest_session_path, new_session_path, session_paths
 from mini_coding.render import Renderer
 from mini_coding.resources import has_project_resources
 from mini_coding.session import CodingSession
@@ -30,6 +38,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mini",
         description="A tiny coding agent written from scratch in Python.",
+        epilog=(
+            "Subcommands: 'mini eval' runs built-in evals; 'mini sessions' lists saved sessions."
+        ),
     )
     parser.add_argument("prompt", nargs="*", help="prompt text; omit to start interactive chat")
     parser.add_argument("-m", "--model", help="model name (default: MINI_MODEL or gpt-4o-mini)")
@@ -211,12 +222,76 @@ async def _amain(
         await session.aclose()
 
 
+def build_eval_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="mini eval",
+        description="Run evaluation tasks and report pass rate, turns, tokens, and time.",
+    )
+    parser.add_argument(
+        "--tasks",
+        type=Path,
+        help="directory with task *.toml files (default: built-in tasks)",
+    )
+    parser.add_argument(
+        "--filter", dest="filter_text", help="only run tasks whose id contains text"
+    )
+    parser.add_argument("--json", action="store_true", help="print results as JSON")
+    parser.add_argument("--timeout", type=float, help="per-task timeout in seconds")
+    return parser
+
+
+async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | None) -> int:
+    args = build_eval_parser().parse_args(argv)
+    console = Console()
+    tasks_dir = args.tasks or default_tasks_dir()
+    try:
+        tasks = load_tasks(tasks_dir)
+    except ValueError as exc:
+        console.print(f"[red]error:[/] {exc}")
+        return 2
+    if args.filter_text:
+        tasks = [task for task in tasks if args.filter_text in task.id]
+    if not tasks:
+        console.print("[red]error:[/] no eval tasks matched")
+        return 2
+    try:
+        settings = load_settings()
+        provider = (provider_factory or _default_provider)(settings)
+    except ConfigError as exc:
+        console.print(f"[red]error:[/] {exc}")
+        return 2
+    results = await run_eval(tasks, provider, timeout=args.timeout)
+    if args.json:
+        print(results_to_json(results))
+    else:
+        render_report(results, console)
+    return 0 if all(result.passed for result in results) else 1
+
+
+def _sessions_main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="mini sessions", description="List saved sessions.")
+    parser.parse_args(argv)
+    console = Console()
+    available = session_paths()
+    if not available:
+        console.print("[dim]no sessions yet[/]")
+        return 0
+    for index, path in enumerate(available, start=1):
+        console.print(f"{index}. {path}")
+    return 0
+
+
 def main(
     argv: list[str] | None = None,
     *,
     provider_factory: ProviderFactory | None = None,
 ) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
     try:
-        return asyncio.run(_amain(argv, provider_factory=provider_factory))
+        if args and args[0] == "eval":
+            return asyncio.run(_eval_main(args[1:], provider_factory=provider_factory))
+        if args and args[0] == "sessions":
+            return _sessions_main(args[1:])
+        return asyncio.run(_amain(args, provider_factory=provider_factory))
     except KeyboardInterrupt:
         return 130
