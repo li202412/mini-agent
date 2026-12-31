@@ -310,6 +310,7 @@ async def test_compact_command_reports_provider_failure(tmp_path: Path) -> None:
             system_prompt: str,
             tools: list[dict[str, Any]],
             cancel: Any,
+            cache_key: str | None = None,
         ) -> AsyncIterator[ProviderEvent]:
             raise ProviderError("boom")
             yield ProviderDone()

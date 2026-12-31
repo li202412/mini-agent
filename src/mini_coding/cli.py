@@ -48,6 +48,7 @@ from mini_coding.paths import (
 )
 from mini_coding.render import Renderer
 from mini_coding.resources import has_project_resources
+from mini_coding.sandbox import docker_available
 from mini_coding.session import CodingSession
 from mini_coding.trust import TrustStore
 
@@ -98,6 +99,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--no-parallel-tools",
         action="store_true",
         help="run tool calls one at a time instead of concurrently",
+    )
+    parser.add_argument(
+        "--sandbox",
+        choices=["local", "docker"],
+        help="where bash commands run: local shell (default) or a Docker container",
     )
     approval = parser.add_mutually_exclusive_group()
     approval.add_argument(
@@ -368,6 +374,7 @@ async def _amain(
             agents_md_enabled=False if args.no_agents_md else None,
             approval_mode=approval_mode,
             parallel_tool_calls=False if args.no_parallel_tools else None,
+            sandbox=args.sandbox,
             config_path=args.config,
         )
         factory = provider_factory or _default_provider
@@ -386,7 +393,7 @@ async def _amain(
     ):
         console.print("[dim]project resources ignored: workspace is not trusted[/]")
 
-    renderer = Renderer(console)
+    renderer = Renderer(console, model=settings.model, prices=settings.pricing)
     approver = make_approver(console, settings.approval_mode, interactive=interactive)
     session = await CodingSession.create(
         settings,
@@ -454,7 +461,7 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
         console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
         return 2
     try:
-        results = await run_eval(tasks, provider, timeout=args.timeout)
+        results = await run_eval(tasks, provider, timeout=args.timeout, prices=settings.pricing)
     finally:
         close_provider = getattr(provider, "aclose", None)
         if callable(close_provider):
@@ -560,6 +567,15 @@ def _doctor_main(argv: list[str]) -> int:
         add("api_key", "ok", "using a custom base URL without an API key")
     else:
         add("api_key", "warn", "missing API key: set OPENAI_API_KEY or MINI_API_KEY")
+
+    if settings is None:
+        add("sandbox", "warn", "configuration could not be loaded")
+    elif settings.sandbox == "local":
+        add("sandbox", "ok", "local shell (no container isolation)")
+    elif docker_available():
+        add("sandbox", "ok", f"docker image={settings.sandbox_image}")
+    else:
+        add("sandbox", "fail", "sandbox=docker but the docker executable was not found")
 
     if not workspace.exists():
         add("workspace", "fail", f"directory does not exist: {workspace}")

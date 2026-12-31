@@ -33,7 +33,16 @@ def test_doctor_all_ok(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> No
     assert code == 0
     assert payload["ok"] is True
     checks = _checks(payload)
-    assert list(checks) == ["python", "config", "api_key", "workspace", "trust", "state", "mcp"]
+    assert list(checks) == [
+        "python",
+        "config",
+        "api_key",
+        "sandbox",
+        "workspace",
+        "trust",
+        "state",
+        "mcp",
+    ]
     assert all(check["status"] == "ok" for check in checks.values())
     assert "demo" in checks["config"]["detail"]
     assert "API key is set" in checks["api_key"]["detail"]

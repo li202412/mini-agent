@@ -5,6 +5,29 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-12-31
+
+### Added
+
+- **Docker sandbox execution backend** (`mini_coding/sandbox.py`): `bash` commands can run inside a throwaway container (`--rm`, `--network none`, `--memory 512m`, `--cpus 1`, `--pids-limit 256`, `--security-opt no-new-privileges`, workspace mounted at `/workspace`). Configure with `sandbox = "local" | "docker"` and `sandbox_image` in `config.toml`, `MINI_SANDBOX`, or `--sandbox` on the CLI; timeout and cancellation run `docker kill`; sub-agents inherit the setting; `mini doctor` adds a `sandbox` check.
+- **Provider-anchored context accounting**: `ContextAnchor` / `anchored_context_tokens()` let `CodingSession` anchor the next request size to the latest successful `usage.input_tokens` and estimate only messages after that assistant message, falling back to the character estimate when no valid anchor exists; the anchor is invalidated on model change, compaction, session switch, and fork.
+- **Context overflow recovery**: OpenAI-compatible HTTP 400/413 bodies matching context-length markers raise `ProviderError(kind="context_overflow")`; `AgentError` carries the kind; `CodingSession.prompt()` forces one compaction and retries on the same history through the new `AgentHarness.continue_loop()` (no duplicate user message), surfacing a clear error when compaction cannot recover.
+- **Response timing**: `ResponseTiming(time_to_first_output_ms, total_duration_ms)` is attached to each `AssistantMessage`, persisted in JSONL as an optional field, and rendered as `ttft=` and `speed=` on the usage line.
+- **Token pricing and cost**: `mini_ai/pricing.py` ships approximate list prices and context limits for a few common models, with `[pricing."<model>"]` overrides in `config.toml`; eval results carry `cost_usd` (report column, JSON, backward-compatible loader) and the terminal renderer shows `cost=$...` when a model is known. `context_limit` now defaults to the catalog limit for known models.
+- **Prompt cache affinity**: `ModelProvider.stream(..., cache_key=None)` and `AgentHarnessConfig.cache_key`; the OpenAI-compatible provider sends `prompt_cache_key` (clamped to 64 chars); `CodingSession` passes the durable session id while compaction summaries and sub-agents omit it.
+- **Errors name their cause**: transport failures read `request failed (ConnectError): ...`, HTTP errors include the reason phrase, stream errors include the provider error code, and `ProviderError` gains a `kind` attribute.
+- Root `AGENTS.md` describing architecture boundaries, gates, and documentation expectations; new test suites `test_sandbox.py`, `test_context_recovery.py`, `test_observability.py`, and the event/message wire contract in `test_event_contract.py`; test count 461.
+
+### Fixed
+
+- Eval `command_succeeds` checks that time out now terminate the whole subprocess tree (`taskkill /T` on Windows, process group elsewhere) and run in a new POSIX session, so temporary workspaces are released reliably on Windows (fixes the intermittent `WinError 32` cleanup failure seen on the Python 3.13 runner).
+
+### Changed
+
+- CI keeps the required `test (os)` job names stable for the repository ruleset and adds a `test-py313` job covering Python 3.13 on Ubuntu, Windows, and macOS.
+- `BashTool` now delegates process execution to an `ExecBackend` (`LocalBackend` by default); shell selection helpers moved to `mini_coding/sandbox.py` and remain re-exported from `mini_coding.tools`.
+- `mini doctor` check order is now `python`, `config`, `api_key`, `sandbox`, `workspace`, `trust`, `state`, `mcp`.
+
 ## [0.7.0] - 2026-12-31
 
 ### Added
@@ -14,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/test_eval_quality.py`: meta-tests that every bundled task fails at least one check on its seed workspace and that each new hard task is solved end-to-end by a scripted `FakeProvider` reference solution (offline).
 - `tests/test_path_safety.py`: symlink escape regression tests for `read` / `write` / `edit` / `glob` / `grep` plus a platform-independent containment test for `_iter_files`.
 - `scripts/render_demo.py` and `docs/demo.svg`: reproducible terminal demo driven by the real CLI against a local mock model (no network).
-- CI adds a Python 3.13 job on Ubuntu (`test-py313`) alongside the existing Ubuntu / Windows / macOS × 3.12 matrix, keeping required check names stable (verified locally on 3.13: 387 passed, 9 skipped).
+- CI matrix now covers Python 3.12 and 3.13 on Ubuntu, Windows, and macOS (verified locally: 387 passed, 9 skipped on 3.13).
 
 ### Fixed
 

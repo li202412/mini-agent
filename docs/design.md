@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.7.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.8.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 核心决策速查（讲解顺序）
 
@@ -11,7 +11,10 @@
 | 3 | 并行工具调度三步走 | 审批串行 → 工具并发 → 结果按原序回填；取消靠 `FIRST_COMPLETED` 竞速 | 关键取舍 3、4、13 | `tests/test_loop.py` |
 | 4 | append-only 会话树 | `id/parent_id` + 重放规则，分叉与压缩都只追加条目 | 关键取舍 5 | `tests/test_session_tree.py` |
 | 5 | 审批走 hook、安全分层 | 审批 / 命令策略 / 项目信任 / 脱敏 / 审计各管一层，并承认不是沙箱 | 关键取舍 7、8、17 | `tests/test_approvals.py`、`test_policy.py`、`test_path_safety.py` |
-| 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线含失败样本 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
+| 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
+| 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
+| 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
+| 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
 
 ## 目标与非目标
 
@@ -231,8 +234,18 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
   - 参数化元测试：13 个内置任务在种子工作区上都必须至少有一个检查项失败，防止平凡任务虚高通过率
   - 3 个跨文件难题（TTL 边界根因、CLI 新增 flag、解除循环导入）只做行为级检查（测试套件 + CLI 实际输出/退出码），不绑定实现文本；各配一份 `FakeProvider` 脚本化参考解，离线跑通完整循环
   - 真实模型基线重跑：`deepseek-chat` 12/13，唯一失败 `fix-boundary-case` 是「检查全过但 8 轮 max_turns 耗尽」，如实保留在 README 与基线 JSON 中，说明评测同时度量「做对」与「及时收尾」
-- **Python 3.13**：新增 Ubuntu × 3.13 的 `test-py313` job（原 3 OS × 3.12 的 `test (os)` 名称保持不变，兼容仓库 ruleset 的必需检查）；本地用 uv 隔离环境验证 3.13 下 387 passed, 9 skipped
+- **Python 3.13**：CI 在保留 `test (os)` 这三个必需检查名的前提下，新增 `test-py313` job 在 Ubuntu / Windows / macOS 上跑 3.13（仓库 ruleset 要求 `test (ubuntu-latest)` / `test (windows-latest)` / `test (macos-latest)` / `workflow-lint` / `scan` 这几个固定 context，所以不能把 3.13 塞进同一个 matrix 改名）；本地用 uv 隔离环境验证 3.13 下 387 passed, 9 skipped
 - **可复现演示**：`scripts/render_demo.py` 启动本地 mock SSE 模型并运行真实 CLI 子进程，把转录文本渲染为 `docs/demo.svg`，不依赖网络与 API Key
+
+### 24. 0.8.0 借鉴 tau 的深化：沙箱、锚定核算、可观测性
+
+- **执行后端抽象**：`BashTool` 不再直接 `create_subprocess_exec`，而是委托 `ExecBackend.run(command, workspace, timeout) -> ExecResult`。`LocalBackend` 保留原平台 shell 语义（平台 shell 包装、进程组/taskkill 清理）；`DockerBackend` 把命令拼成 `docker run --rm --name mini-sandbox-<id> --network none --memory 512m --cpus 1 --pids-limit 256 --security-opt no-new-privileges -v <ws>:/workspace -w /workspace <image> /bin/sh -c <cmd>`，超时/取消先 `docker kill <name>` 再回收本地客户端，避免僵尸容器。`make_backend(mode, image)` 是唯一构造点；`sandbox` / `sandbox_image` 走 config.toml → `MINI_SANDBOX` → `--sandbox` 优先级，`mini doctor` 增加 `sandbox` 检查。设计文档与 `SECURITY.md` 都明确：容器降低爆炸半径，但工作区可写、共享宿主机 Docker daemon，不是完整隔离
+- **锚定上下文核算**（思路来自 tau 的 provider-anchored accounting）：`ContextAnchor(input_tokens, message_index)` 记录最近一次成功响应的 `usage.input_tokens` 与产生它的 assistant 消息下标；下一次请求估算 = 锚点 + `messages[message_index:]` 的字符估算，无有效锚点（0 输入、下标越界、压缩后、模型切换、会话切换/分叉）回退全量估算。收益：不引入 tokenizer 也能跟住 token 密集的工具输出；`needs_compaction(..., anchor=)` 只改阈值输入，不改变压缩本身的切分规则
+- **溢出恢复**：`is_context_overflow(status, body)` 只认 400/413 + 长度标记（`context_length_exceeded`、`maximum context length`、`prompt is too long` 等），避免把普通 400 误判；`ProviderError.kind` → `AgentError.kind` 让内核不依赖 httpx 也能传递分类。`CodingSession.prompt()` 捕获第一次 overflow：抑制该错误事件与终止事件，强制 `compact_history()` 一次，再通过 `AgentHarness.continue_loop()` 在已有历史上继续循环（不重复追加用户消息）；压缩失败、不可压缩或二次 overflow 时如实抛出 `AgentError(kind="context_overflow")`
+- **可观测性**：`ResponseTiming` 由 `run_agent_loop` 在 provider 流两侧用 monotonic 时钟测量（首段文本/思考/工具调用为 TTFT），挂在 `AssistantMessage.timing` 上（`compare=False` 保持既有相等语义），JSONL 序列化为可选字段；`Renderer` 输出 `ttft=/speed=/cost=`；`mini_ai/pricing.py` 内置少量参考单价与上下文窗口，`[pricing."<model>"]` 可覆盖，`cost_usd` 进入 eval JSON / 表格并向后兼容旧基线；`context_limit` 未配置时取目录值
+- **缓存亲和**：`AgentHarnessConfig.cache_key` 经 `run_agent_loop` 传进 `ModelProvider.stream(..., cache_key=)`，OpenAI 兼容客户端写入 `prompt_cache_key`（截断 64 字符）。`CodingSession` 把持久会话 id 作为 key（新会话/分叉新 id，恢复保留），压缩摘要与子 Agent 不传
+- **错误归因**：传输异常写成 `request failed (ConnectError): ...`，HTTP 错误带 reason phrase，流内 `error` 带 code；测试用 `MockTransport` 覆盖
+- **契约与规范**：`tests/test_event_contract.py` 钉住全部事件字段、默认值与消息线格式；根 `AGENTS.md` 写清三层边界、命令、测试/文档预期；真实模型基线重跑为 13/13（$0.0305），并如实记录上一轮 12/13 的 max_turns 波动
 
 ## 错误处理约定
 
@@ -243,16 +256,16 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 ## 已知限制
 
-- 审批、路径校验、命令策略与项目信任都是防误操作护栏，不是 OS 级沙箱
+- 审批、路径校验、命令策略与项目信任都是防误操作护栏；可选 `sandbox = "docker"` 把 `bash` 放进断网、限额的一次性容器，但仍共享宿主机 Docker daemon 且工作区可写，不是完整隔离
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
-- 会话加密、全文搜索与导出尚未提供
+- 会话加密、全文搜索与导出尚未提供；计时是请求墙钟时间（TTFT 为流内首个输出到达），不含前端渲染耗时
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
 - 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
-- token 估算按字符近似，不引入精确 tokenizer，也没有成本/预算统计
+- token 估算按字符近似（有 Provider usage 锚点时只用于增量），不引入精确 tokenizer；成本按 `[pricing]` 参考单价估算而非账单级精确值
 - 流中断不续传；请求失败按重试策略整体重发
 - shell 补全、Windows `readline` 上下键历史未提供（保持运行时依赖仅 `httpx` + `rich`）
-- CI 覆盖 Ubuntu / Windows / macOS × Python 3.12 与 Ubuntu × Python 3.13；3.14 暂未纳入门禁
+- CI 覆盖 Python 3.12 / 3.13（三平台）；3.14 暂未纳入门禁
 
 ## 后续可以怎么演进
 

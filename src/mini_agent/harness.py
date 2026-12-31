@@ -31,6 +31,7 @@ class AgentHarnessConfig:
     on_message: Callable[[Message], None] | None = None
     before_tool_call: BeforeToolCall | None = None
     parallel_tool_calls: bool = True
+    cache_key: str | None = None
 
 
 class AgentHarness:
@@ -95,7 +96,17 @@ class AgentHarness:
             raise RuntimeError("agent harness is already running")
         return self._run_prompt(content)
 
-    async def _run_prompt(self, content: str) -> AsyncGenerator[AgentEvent, None]:
+    def continue_loop(self) -> AsyncGenerator[AgentEvent, None]:
+        """Run the loop on the existing history without recording a new user message.
+
+        Used to recover from failures (for example context overflow) after the
+        history has been compacted in place.
+        """
+        if self._running:
+            raise RuntimeError("agent harness is already running")
+        return self._run_prompt(None)
+
+    async def _run_prompt(self, content: str | None) -> AsyncGenerator[AgentEvent, None]:
         if self._running:
             raise RuntimeError("agent harness is already running")
         self._running = True
@@ -103,7 +114,8 @@ class AgentHarness:
         self._cancel = cancel
         try:
             self.repair()
-            self._record(UserMessage(content=content))
+            if content is not None:
+                self._record(UserMessage(content=content))
             async for event in run_agent_loop(
                 provider=self.config.provider,
                 messages=self._messages,
@@ -117,6 +129,7 @@ class AgentHarness:
                 on_message=self.config.on_message,
                 before_tool_call=self.config.before_tool_call,
                 parallel_tool_calls=self.config.parallel_tool_calls,
+                cache_key=self.config.cache_key,
             ):
                 for listener in list(self._listeners):
                     listener(event)

@@ -11,9 +11,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from mini_ai.pricing import ModelPrice
 from mini_coding import paths
 from mini_coding.approvals import APPROVAL_MODES
 from mini_coding.policy import CommandPolicy
+from mini_coding.sandbox import SANDBOX_MODES
 
 CONFIG_FILENAME = "config.toml"
 DEFAULT_MCP_TIMEOUT_SECONDS = 30.0
@@ -37,6 +39,9 @@ _KNOWN_KEYS = frozenset(
         "mcp_servers",
         "policy",
         "audit_log",
+        "sandbox",
+        "sandbox_image",
+        "pricing",
     }
 )
 _POLICY_KEYS = frozenset({"deny_commands", "allow_commands"})
@@ -75,6 +80,9 @@ class FileConfig:
     parallel_tools: bool | None = None
     policy: CommandPolicy = field(default_factory=CommandPolicy)
     audit_log: bool | None = None
+    sandbox: str | None = None
+    sandbox_image: str | None = None
+    pricing: dict[str, ModelPrice] = field(default_factory=dict)
     mcp_servers: dict[str, McpServerSpec] = field(default_factory=dict)
 
 
@@ -111,6 +119,9 @@ def load_config_file(path: Path | None = None) -> FileConfig:
         parallel_tools=_optional_bool(data, "parallel_tools"),
         policy=_parse_policy(data.get("policy")),
         audit_log=_optional_bool(data, "audit_log"),
+        sandbox=_optional_sandbox(data),
+        sandbox_image=_optional_sandbox_image(data),
+        pricing=_parse_pricing(data.get("pricing")),
         mcp_servers=_parse_mcp_servers(data.get("mcp_servers")),
     )
 
@@ -185,6 +196,24 @@ def _optional_approval(data: dict[str, Any]) -> str | None:
     return value
 
 
+def _optional_sandbox(data: dict[str, Any]) -> str | None:
+    value = data.get("sandbox")
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in SANDBOX_MODES:
+        raise ConfigError("sandbox must be one of: local, docker")
+    return value
+
+
+def _optional_sandbox_image(data: dict[str, Any]) -> str | None:
+    value = data.get("sandbox_image")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise ConfigError("sandbox_image must be a non-empty string")
+    return value.strip()
+
+
 def _parse_policy(raw: Any) -> CommandPolicy:
     if raw is None:
         return CommandPolicy()
@@ -215,6 +244,36 @@ def _regex_list(data: dict[str, Any], key: str) -> tuple[str, ...]:
             raise ConfigError(f"invalid regex in policy.{key}: {item!r}: {exc}") from exc
         patterns.append(item)
     return tuple(patterns)
+
+
+_PRICE_KEYS = frozenset({"input_per_mtok", "output_per_mtok"})
+
+
+def _parse_pricing(raw: Any) -> dict[str, ModelPrice]:
+    if raw is None:
+        return {}
+    if not isinstance(raw, dict):
+        raise ConfigError("pricing must be a table keyed by model name")
+    prices: dict[str, ModelPrice] = {}
+    for model, entry in raw.items():
+        if not isinstance(model, str) or not model.strip():
+            raise ConfigError("pricing model names must be non-empty strings")
+        if not isinstance(entry, dict):
+            raise ConfigError(f"pricing.{model} must be a table")
+        unknown = sorted(set(entry) - _PRICE_KEYS)
+        if unknown:
+            raise ConfigError(f"unknown pricing key(s) for {model}: {', '.join(unknown)}")
+        values: dict[str, float] = {}
+        for key in sorted(_PRICE_KEYS):
+            value = entry.get(key)
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or value < 0:
+                raise ConfigError(f"pricing.{model}.{key} must be a non-negative number")
+            values[key] = float(value)
+        prices[model] = ModelPrice(
+            input_per_mtok=values["input_per_mtok"],
+            output_per_mtok=values["output_per_mtok"],
+        )
+    return prices
 
 
 def _parse_mcp_servers(raw: Any) -> dict[str, McpServerSpec]:

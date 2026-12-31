@@ -200,6 +200,7 @@ async def test_provider_error_becomes_agent_error(tmp_path: Path) -> None:
             system_prompt: str,
             tools: list[dict[str, Any]],
             cancel: CancelToken,
+            cache_key: str | None = None,
         ) -> AsyncIterator[ProviderEvent]:
             raise ProviderError("boom")
             yield ProviderDone()  # pragma: no cover

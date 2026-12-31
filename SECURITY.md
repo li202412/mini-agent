@@ -6,8 +6,8 @@ Security fixes are provided for the latest minor release:
 
 | Version | Supported |
 | --- | --- |
-| 0.7.x | Yes |
-| < 0.7 | No |
+| 0.8.x | Yes |
+| < 0.8 | No |
 
 ## Reporting a vulnerability
 
@@ -61,9 +61,15 @@ uvx pip-audit -r requirements-audit.txt
 ## Scope notes
 
 The approval modes, path validation, command policy, and project trust are guardrails
-against accidents, not a sandbox. `bash` can still execute arbitrary commands inside the
-permissions of the user running mini-agent. Use OS-level isolation (containers, dedicated
-users) when running untrusted prompts or tools.
+against accidents, not a sandbox. By default (`sandbox = "local"`) `bash` executes arbitrary
+commands with the permissions of the user running mini-agent.
+
+Optional container isolation is available through `sandbox = "docker"` (or `--sandbox docker`
+/ `MINI_SANDBOX=docker`): each `bash` command runs in a throwaway container with networking
+disabled, memory/CPU/PID limits, `no-new-privileges`, and only the workspace mounted at
+`/workspace`. This reduces blast radius but is still not a complete security boundary — the
+container shares the host Docker daemon, the mounted workspace is writable, and the image is
+used as-is; pin and audit your own image for untrusted prompts.
 
 Workspace file tools (`read` / `write` / `edit` / `glob` / `grep`) resolve every path
 before acting and reject anything that lands outside the workspace root, including

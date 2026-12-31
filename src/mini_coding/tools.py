@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
-import asyncio
-import locale
 import os
-import platform
 import re
-import shutil
-import signal
 from collections.abc import Iterator
-from contextlib import suppress
-from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
 from mini_agent.tools import AgentToolResult, ToolContext, ToolRegistry
 from mini_coding.paths import atomic_write_text
+from mini_coding.sandbox import (
+    DEFAULT_SANDBOX,
+    DEFAULT_SANDBOX_IMAGE,
+    ExecBackend,
+    LocalBackend,
+    make_backend,
+)
+from mini_coding.sandbox import ShellSpec as ShellSpec
+from mini_coding.sandbox import build_shell_command as build_shell_command
+from mini_coding.sandbox import resolve_shell as resolve_shell
 
 MAX_READ_LINES = 400
 MAX_READ_CHARS = 20_000
@@ -27,61 +30,6 @@ MAX_GLOB_RESULTS = 200
 MAX_GREP_MATCHES = 50
 MAX_GREP_FILE_BYTES = 1_000_000
 GREP_SKIP_DIRS = {".git", ".venv", "__pycache__"}
-POWERSHELL_PRELUDE = (
-    "$global:LASTEXITCODE = 0; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8"
-)
-POWERSHELL_EPILOGUE = (
-    "$ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $ok) { exit 1 }"
-)
-
-
-@dataclass(frozen=True, slots=True)
-class ShellSpec:
-    """How to launch a shell command on the current platform."""
-
-    executable: str
-    args: tuple[str, ...]
-    description: str
-    powershell: bool = False
-
-
-def resolve_shell(platform_name: str | None = None) -> ShellSpec:
-    """Pick the shell used by the bash tool: PowerShell on Windows, /bin/sh elsewhere."""
-    name = platform.system() if platform_name is None else platform_name
-    if name == "Windows":
-        for candidate, label in (
-            ("pwsh", "PowerShell 7 (pwsh)"),
-            ("powershell", "Windows PowerShell"),
-        ):
-            path = shutil.which(candidate)
-            if path:
-                return ShellSpec(
-                    executable=path,
-                    args=("-NoLogo", "-NoProfile", "-NonInteractive", "-Command"),
-                    description=label,
-                    powershell=True,
-                )
-        comspec = os.environ.get("COMSPEC") or "cmd.exe"
-        return ShellSpec(executable=comspec, args=("/d", "/c"), description="cmd.exe")
-    return ShellSpec(executable="/bin/sh", args=("-c",), description="/bin/sh")
-
-
-def build_shell_command(command: str, shell: ShellSpec) -> str:
-    """Prepare a command string for the resolved shell."""
-    if not shell.powershell:
-        return command
-    normalized = command.strip()
-    if normalized.startswith(('"', "'")):
-        # PowerShell 把行首带引号的命令当成表达式，需要 & 调用运算符
-        normalized = f"& {normalized}"
-    return f"{POWERSHELL_PRELUDE}\n{normalized}\n{POWERSHELL_EPILOGUE}"
-
-
-def _decode_output(data: bytes) -> str:
-    try:
-        return data.decode("utf-8")
-    except UnicodeDecodeError:
-        return data.decode(locale.getpreferredencoding(False) or "utf-8", errors="replace")
 
 
 def _resolve(workspace: Path, raw_path: object) -> Path:
@@ -285,10 +233,14 @@ class BashTool:
         "additionalProperties": False,
     }
 
-    def __init__(self) -> None:
-        shell = resolve_shell()
+    def __init__(self, *, backend: ExecBackend | None = None) -> None:
+        self.backend = backend or LocalBackend()
+        if isinstance(self.backend, LocalBackend):
+            target = resolve_shell().description
+        else:
+            target = self.backend.description
         self.description = (
-            f"Run a shell command in the workspace directory using {shell.description} "
+            f"Run a shell command in the workspace directory using {target} "
             "and return its combined output and exit code. Use short, non-interactive commands."
         )
 
@@ -302,62 +254,14 @@ class BashTool:
         if ctx.cancel.cancelled:
             return AgentToolResult("Cancelled before execution.", is_error=True)
 
-        shell = resolve_shell()
-        spawn_kwargs: dict[str, Any] = {}
-        if platform.system() != "Windows":
-            spawn_kwargs["start_new_session"] = True
-        process = await asyncio.create_subprocess_exec(
-            shell.executable,
-            *shell.args,
-            build_shell_command(command, shell),
-            cwd=ctx.workspace,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
-            **spawn_kwargs,
-        )
-        try:
-            stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=float(timeout))
-        except TimeoutError:
-            await _kill(process)
+        result = await self.backend.run(command, workspace=ctx.workspace, timeout=float(timeout))
+        if result.timed_out:
             return AgentToolResult(f"Command timed out after {timeout} seconds.", is_error=True)
-        except asyncio.CancelledError:
-            await _kill(process)
-            raise
-
-        output = _decode_output(stdout)
-        error_output = _decode_output(stderr)
-        combined = output + (("\n" + error_output) if error_output else "")
-        combined = _truncate_output(combined)
-        if process.returncode:
-            combined = (combined + "\n" if combined else "") + f"[exit code {process.returncode}]"
-            return AgentToolResult(combined or f"[exit code {process.returncode}]", is_error=True)
+        combined = _truncate_output(result.output)
+        if result.exit_code not in (0, None):
+            combined = (combined + "\n" if combined else "") + f"[exit code {result.exit_code}]"
+            return AgentToolResult(combined, is_error=True)
         return AgentToolResult(combined or "(no output)")
-
-
-async def _kill(process: asyncio.subprocess.Process) -> None:
-    if platform.system() == "Windows":
-        with suppress(Exception):
-            killer = await asyncio.create_subprocess_exec(
-                "taskkill",
-                "/F",
-                "/T",
-                "/PID",
-                str(process.pid),
-                stdout=asyncio.subprocess.DEVNULL,
-                stderr=asyncio.subprocess.DEVNULL,
-            )
-            await killer.wait()
-    else:
-        killpg = getattr(os, "killpg", None)
-        getpgid = getattr(os, "getpgid", None)
-        sigkill = getattr(signal, "SIGKILL", None)
-        if killpg is not None and getpgid is not None and sigkill is not None:
-            with suppress(ProcessLookupError, PermissionError):
-                killpg(getpgid(process.pid), sigkill)
-    with suppress(ProcessLookupError):
-        process.kill()
-    with suppress(Exception):
-        await process.wait()
 
 
 class GlobTool:
@@ -507,6 +411,13 @@ def _iter_files(root: Path) -> Iterator[Path]:
             yield path
 
 
-def create_coding_tools() -> ToolRegistry:
+def create_coding_tools(
+    *,
+    sandbox: str = DEFAULT_SANDBOX,
+    sandbox_image: str = DEFAULT_SANDBOX_IMAGE,
+) -> ToolRegistry:
     """Build the built-in read / write / edit / bash / glob / grep toolset."""
-    return ToolRegistry([ReadTool(), WriteTool(), EditTool(), BashTool(), GlobTool(), GrepTool()])
+    backend = make_backend(sandbox, image=sandbox_image)
+    return ToolRegistry(
+        [ReadTool(), WriteTool(), EditTool(), BashTool(backend=backend), GlobTool(), GrepTool()]
+    )

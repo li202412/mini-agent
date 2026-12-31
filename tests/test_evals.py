@@ -352,6 +352,7 @@ async def test_run_task_timeout_reports_error() -> None:
             system_prompt: str,
             tools: list[dict[str, Any]],
             cancel: CancelToken,
+            cache_key: str | None = None,
         ) -> AsyncIterator[ProviderEvent]:
             await asyncio.sleep(1)
             yield ProviderDone()
@@ -374,6 +375,7 @@ async def test_run_task_records_provider_error() -> None:
             system_prompt: str,
             tools: list[dict[str, Any]],
             cancel: CancelToken,
+            cache_key: str | None = None,
         ) -> AsyncIterator[ProviderEvent]:
             raise ProviderError("provider down")
             yield ProviderDone()

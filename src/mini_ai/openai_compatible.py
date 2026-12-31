@@ -17,6 +17,25 @@ from mini_ai.redact import redact_secrets
 from mini_ai.retry import RetryPolicy, parse_retry_after, retry_delay, sleep_cancellable
 from mini_ai.stream import parse_stream
 
+CONTEXT_OVERFLOW_MARKERS = (
+    "context_length_exceeded",
+    "context length",
+    "maximum context length",
+    "context window",
+    "prompt is too long",
+    "too many tokens",
+    "reduce the length of the messages",
+    "input is too long",
+)
+
+
+def is_context_overflow(status: int | None, body: str) -> bool:
+    """Whether an HTTP error body reports an exhausted context window."""
+    if status not in {400, 413}:
+        return False
+    lowered = body.lower()
+    return any(marker in lowered for marker in CONTEXT_OVERFLOW_MARKERS)
+
 
 def to_openai_messages(messages: list[Message], system_prompt: str) -> list[dict[str, Any]]:
     """Convert history to the OpenAI chat-completions message list."""
@@ -91,6 +110,7 @@ class OpenAICompatibleProvider:
         system_prompt: str,
         tools: list[dict[str, Any]],
         cancel: CancelToken,
+        cache_key: str | None = None,
     ) -> AsyncIterator[ProviderEvent]:
         payload: dict[str, Any] = {
             "model": self.model,
@@ -100,6 +120,8 @@ class OpenAICompatibleProvider:
         }
         if tools:
             payload["tools"] = tools
+        if cache_key:
+            payload["prompt_cache_key"] = cache_key[:64]
 
         attempt = 0
         fallback_allowed = True
@@ -156,16 +178,19 @@ class OpenAICompatibleProvider:
                     yield event
         except httpx.HTTPError as exc:
             raise ProviderError(
-                f"request failed: {redact_secrets(str(exc))}", retryable=True
+                f"request failed ({type(exc).__name__}): {redact_secrets(str(exc))}",
+                retryable=True,
             ) from exc
 
     def _http_error(self, response: httpx.Response, body: str) -> ProviderError:
         status = response.status_code
         retryable = status in self.retry.retryable_status
         retry_after = parse_retry_after(response.headers.get("Retry-After")) if retryable else None
+        reason = f" {response.reason_phrase}" if response.reason_phrase else ""
         return ProviderError(
-            f"HTTP {status}: {redact_secrets(body)[:500]}",
+            f"HTTP {status}{reason}: {redact_secrets(body)[:500]}",
             status=status,
             retryable=retryable,
             retry_after=retry_after,
+            kind="context_overflow" if is_context_overflow(status, body) else None,
         )

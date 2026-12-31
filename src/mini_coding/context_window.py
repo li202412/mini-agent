@@ -95,16 +95,51 @@ def safe_split_index(messages: Sequence[Message], keep_tokens: int) -> int:
     return split
 
 
+@dataclass(frozen=True, slots=True)
+class ContextAnchor:
+    """Provider-reported context size anchored at one assistant message.
+
+    ``input_tokens`` is the ``usage.input_tokens`` of the latest successful
+    response; ``message_index`` is the index of the assistant message that
+    response produced. The next request is that anchored size plus an estimate
+    of the messages from that assistant message onward.
+    """
+
+    input_tokens: int
+    message_index: int
+
+
+def anchored_context_tokens(
+    messages: Sequence[Message],
+    anchor: ContextAnchor | None,
+) -> int | None:
+    """Anchored context size, or ``None`` when the anchor is unusable."""
+    if anchor is None or anchor.input_tokens <= 0:
+        return None
+    if not 0 <= anchor.message_index < len(messages):
+        return None
+    return anchor.input_tokens + estimate_history_tokens(messages[anchor.message_index :])
+
+
 def needs_compaction(
     messages: Sequence[Message],
     *,
     settings: Settings,
     system_prompt: str | None = None,
     tools: Sequence[dict[str, object]] = (),
+    anchor: ContextAnchor | None = None,
 ) -> bool:
-    """Whether the request is close enough to the context limit to compact."""
+    """Whether the request is close enough to the context limit to compact.
+
+    Provider-reported usage from the latest successful response is preferred
+    over the character estimate; the estimate is used only when no valid
+    anchor exists.
+    """
     if not settings.compaction_enabled or len(messages) < 2:
         return False
+    anchored = anchored_context_tokens(messages, anchor)
+    if anchored is not None:
+        return anchored >= settings.trigger_tokens
     prompt = settings.system_prompt if system_prompt is None else system_prompt
     total = estimate_context_tokens(messages, system_prompt=prompt, tools=tools)
     return total >= settings.trigger_tokens

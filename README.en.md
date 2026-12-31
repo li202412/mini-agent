@@ -6,18 +6,18 @@ English | [简体中文](README.md)
 [![Security](https://github.com/li202412/mini-agent/actions/workflows/security.yml/badge.svg)](https://github.com/li202412/mini-agent/actions/workflows/security.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)](#development)
 [![mypy](https://img.shields.io/badge/mypy-strict-2a6db2.svg)](#development)
-[![coverage](https://img.shields.io/badge/coverage-93.8%25-brightgreen.svg)](#development)
+[![coverage](https://img.shields.io/badge/coverage-94.0%25-brightgreen.svg)](#development)
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**A terminal coding agent written from scratch — no agent framework.** It streams OpenAI-compatible models, reads/writes files and runs commands in a model ↔ tool loop, persists conversations as a branching append-only JSONL session tree, layers approvals / command policy / path boundaries / audit logging, and ships an eval suite that can run against real models or verify itself offline ("every seed must fail, every reference solution must pass").
+**A terminal coding agent written from scratch — no agent framework.** It streams OpenAI-compatible models, reads/writes files and runs commands in a model ↔ tool loop, persists conversations as a branching append-only JSONL session tree, layers approvals / command policy / path boundaries / audit logging, and ships an eval suite that can run against real models or verify itself offline ("every seed must fail, every reference solution must pass"); `bash` can optionally run inside a throwaway, network-less Docker container, and context size is anchored to provider-reported usage with automatic compact-and-retry on overflow.
 
 | Verifiable numbers | Evidence |
 | --- | --- |
-| **387 tests passing, 93.8% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
-| **Three-OS CI green**: Ubuntu / Windows / macOS × Python 3.12, plus Ubuntu × Python 3.13 | `.github/workflows/ci.yml` |
-| **13 real-model eval tasks**: deepseek-chat scored **12/13** (63 turns, 103k tokens, 58.6s) | [`docs/eval-baseline-deepseek-chat.json`](docs/eval-baseline-deepseek-chat.json) |
+| **461 tests passing, 94.0% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
+| **Python 3.12 and 3.13 on all 3 OS** (`test` + `test-py313` jobs) all green | `.github/workflows/ci.yml` |
+| **13 real-model eval tasks**: deepseek-chat scored **13/13** (63 turns, 98.6k tokens, 93.3s, about **$0.03**) | [`docs/eval-baseline-deepseek-chat.json`](docs/eval-baseline-deepseek-chat.json) |
 | **Three packages, one-way dependencies**: `mini_coding → mini_ai → mini_agent`, zero-dependency kernel guarded by AST tests | `tests/test_architecture.py` |
-| **Security boundaries under regression test**: path traversal / symlink escape / command policy / audit redaction | `tests/test_path_safety.py` etc. |
+| **Security boundaries under regression test**: path traversal / symlink escape / command policy / audit redaction; optional Docker sandbox backend | `tests/test_path_safety.py`, `src/mini_coding/sandbox.py` |
 
 ![mini-agent terminal demo](docs/demo.svg)
 
@@ -36,7 +36,7 @@ The project is split into three packages with one-way dependencies guarded by te
 ## Core features
 
 <details>
-<summary>Expand the full feature list (24 items)</summary>
+<summary>Expand the full feature list (28 items)</summary>
 
 - **Three-layer packages**: `mini_agent` has zero external dependencies; `tests/test_architecture.py` uses AST assertions to keep the kernel free of `rich`/`httpx`/`mini_ai`/`mini_coding`
 - **Streaming events**: text, reasoning (`reasoning_content`), and tool calls are parsed as streams; agent events and provider events are separate layers
@@ -50,16 +50,19 @@ The project is split into three packages with one-way dependencies guarded by te
 - **Approval modes**: `ask` / `auto` / `readonly`, with unified diff previews for writes/edits; `a` remembers only the current `bash` command but remembers the tool name for other tools
 - **Command policy and audit log**: `config.toml [policy]` supports `deny_commands` / `allow_commands` regexes; deny rules apply in every mode (including `--yolo`), allow-list bypass only applies in `ask` mode; every tool decision is appended to `~/.mini-agent/audit.jsonl` (`call_id` / `session_id`, redacted, 5MB rotation keeping 3 backups `.1`–`.3`, `0o600` permissions)
 - **Session tree v2**: every entry has `id/parent_id`; `/tree`, `/fork`, `/label`, compaction and model-change entries; v1 sessions migrate automatically; `mini sessions --prune [--keep N]` cleans old sessions (including `sessions/subagents/`)
-- **Hardening and security boundaries**: atomic writes for `write` / `edit` / history / eval saves / session headers; consistent redaction of error messages and audit logs via `mini_ai.redact` (model output and tool bodies are not globally redacted); `read` detects NUL bytes across the whole streamed file; MCP tool output is capped at 20,000 chars (head + tail kept); POSIX warning when `config.toml` is readable by other users (`chmod 600` hint)
+- **Hardening and security boundaries**: `bash` supports local-shell and Docker-sandbox execution backends; atomic writes for `write` / `edit` / history / eval saves / session headers; consistent redaction of error messages and audit logs via `mini_ai.redact` (model output and tool bodies are not globally redacted); `read` detects NUL bytes across the whole streamed file; MCP tool output is capped at 20,000 chars (head + tail kept); POSIX warning when `config.toml` is readable by other users (`chmod 600` hint)
+- **Optional Docker sandbox**: with `sandbox = "docker"` (or `--sandbox docker` / `MINI_SANDBOX=docker`), `bash` runs in a throwaway container (`--rm --network none --memory 512m --cpus 1 --pids-limit 256 --security-opt no-new-privileges`) with only the workspace mounted at `/workspace`; timeout/cancel issues `docker kill`; default is the `local` shell; sub-agents inherit the setting; `mini doctor` checks Docker availability; documented as blast-radius reduction, not a complete security boundary
+- **Anchored context accounting and overflow recovery**: the next request size is anchored to the latest successful `usage.input_tokens` and only messages after that assistant message are estimated (falling back to the full estimate when no anchor is valid); the anchor is invalidated on model change, compaction, or session switch; a provider context overflow (HTTP 400/413 with length markers) triggers one forced compaction and retry of the same history via `AgentHarness.continue_loop()`, without duplicating the user message
+- **Cost, timing and cache affinity**: every response stores `ResponseTiming(time_to_first_output_ms, total_duration_ms)` in the session JSONL; the terminal shows `ttft=/speed=/cost=`; `mini eval` tables/JSON include `cost_usd`; `[pricing."<model>"]` overrides prices and unset `context_limit` defaults to the model catalog; OpenAI-compatible requests carry `prompt_cache_key` bound to the durable session id (omitted for compaction summaries and sub-agents)
 - **CLI experience**: `--config PATH` for the main CLI and `mini eval`; `mini doctor [--config] [--cwd] [--json]` checks Python, config, API key, workspace, trust, state directory, and MCP configuration
 - **Context compaction**: token estimation triggers a threshold; older messages are summarized into one message and a `compaction` entry is appended; split points never separate a tool_call from its result; even when the newest message alone exceeds the budget, older messages are still summarized
 - **Deterministic system prompt**: base → workspace/platform → tool conventions → AGENTS.md → skills index
 - **Skills / prompt templates / trust**: `SKILL.md` and Markdown templates with `$ARGUMENTS` / `$@` / `$1..$9` / `$$`; project resources (including `.mcp.json`) require trust
 - **Sub-agents**: the `agent` tool runs subtasks in an isolated context and session file (`explore` read-only / `general` full), with a depth limit and forwarded events
 - **MCP stdio client**: standard-library `asyncio` subprocess + newline-delimited JSON-RPC 2.0; handshake, `tools/list`, `tools/call`; per-server failure isolation; config parse warnings; stderr tail in error messages
-- **Evals**: 13 built-in TOML tasks (10 core + 3 harder multi-file tasks); `mini eval` prints a rich table or `--json`, supports `--save` baselines and `--compare` (table / JSON); meta-tests keep the suite honest (seeds must fail, reference solutions must pass offline via `FakeProvider`); a `deepseek-chat` baseline (12/13) is included
-- **Testability**: 387 tests with no network access; provider tests use httpx `MockTransport`, loop tests use `FakeProvider`, `tests/test_e2e.py` launches the real CLI in a subprocess against a local mock SSE server, and `tests/test_path_safety.py` pins symlink escape boundaries; coverage gate 90%, strict mypy over `src` and `tests`
-- **Engineering governance**: `Makefile` (`make gate`), pre-commit, GitHub Actions CI (Ubuntu / Windows / macOS × Python 3.12 + Ubuntu × Python 3.13 + version consistency + wheel smoke + actionlint), Security workflow (bandit / pip-audit / gitleaks), CODE_OF_CONDUCT / CODEOWNERS, bilingual docs
+- **Evals**: 13 built-in TOML tasks (10 core + 3 harder multi-file tasks); `mini eval` prints a rich table or `--json` (including tokens, time and `cost_usd`), supports `--save` baselines and `--compare` (table / JSON); meta-tests keep the suite honest (seeds must fail, reference solutions must pass offline via `FakeProvider`); a `deepseek-chat` baseline (13/13) is included
+- **Testability**: 461 tests with no network access; provider tests use httpx `MockTransport`, loop tests use `FakeProvider`, `tests/test_e2e.py` launches the real CLI in a subprocess against a local mock SSE server, and dedicated suites pin path boundaries, context recovery, observability and event wire contracts; coverage gate 90%, strict mypy over `src` and `tests`
+- **Engineering governance**: `Makefile` (`make gate`), pre-commit, GitHub Actions CI (`test`: Ubuntu / Windows / macOS × Python 3.12; `test-py313`: all three OS on Python 3.13; plus version consistency + wheel smoke + actionlint), Security workflow (bandit / pip-audit / gitleaks), CODE_OF_CONDUCT / CODEOWNERS, bilingual docs
 
 </details>
 
@@ -67,7 +70,7 @@ The project is split into three packages with one-way dependencies guarded by te
 
 1. **Parallel tool scheduling in three steps**: sequential approval, concurrent execution, results delivered strictly in original call order; cancellation races the tool task with `asyncio.wait(..., FIRST_COMPLETED)` and backfills `Cancelled before execution.` so history stays valid
 2. **Append-only session tree**: every entry carries `id/parent_id`, `/fork` only appends; compaction appends a `compaction` entry instead of rewriting the file, so branches compact independently; dangling tool calls are repaired on load
-3. **Layered safety, not a single check**: path resolution rejects `../` and symlink escapes (including `grep` walks), while approval / command policy / project trust / audit redaction each own one layer — and the docs are explicit that these are guardrails, not a sandbox
+3. **Layered safety, not a single check**: path resolution rejects `../` and symlink escapes (including `grep` walks), approval / command policy / project trust / audit redaction each own one layer, and an optional Docker sandbox backend (`sandbox = "docker"`) runs `bash` in a network-less container — the docs are still explicit about what is and is not a sandbox
 4. **Evals that prove themselves**: every task seed must fail at least one check and reference solutions must pass; real-model baselines plus `--compare` turn eval results into regressions
 
 See [`docs/design.md`](docs/design.md) (Chinese) for the full rationale.
@@ -142,6 +145,7 @@ uv run mini "Write a quicksort"
 | `MINI_PARALLEL_TOOLS` | Parallel tool calls: `0/false/off/no` disables, `1/true/on/yes` enables | enabled |
 | `MINI_REQUEST_TIMEOUT` | Per-request timeout in seconds (positive) | `120` |
 | `MINI_HOME` | User state directory (config, sessions, trust, skills, ...) | `~/.mini-agent` |
+| `MINI_SANDBOX` | `bash` execution backend: `local` or `docker` (matches `--sandbox` / `config.toml` `sandbox`) | `local` |
 
 ### Configuration file `~/.mini-agent/config.toml`
 
@@ -162,12 +166,19 @@ request_timeout = 120
 agents_md = true
 parallel_tools = true
 audit_log = true
+sandbox = "local"           # local / docker
+sandbox_image = "python:3.12-alpine"
 
 [policy]
 # Any bash command matching these regexes is denied in every mode (including --yolo)
 deny_commands = ['rm\s+-rf', 'git\s+push\s+--force']
 # In ask mode, bash commands matching these regexes are auto-approved (allow list)
 allow_commands = ['^pytest\b', '^python -m pytest\b']
+
+[pricing."deepseek-chat"]
+# Optional: override the built-in reference price (USD per million tokens)
+input_per_mtok = 0.27
+output_per_mtok = 1.10
 
 [mcp_servers.filesystem]
 command = "npx"
@@ -200,6 +211,7 @@ timeout_seconds = 30
 | `--no-retry` | Disable provider retries |
 | `--no-agents-md` | Do not load AGENTS.md |
 | `--no-parallel-tools` | Run tool calls one at a time |
+| `--sandbox {local,docker}` | `bash` execution backend (default from `MINI_SANDBOX` / `config.toml`) |
 | `--yolo` | Same as approval mode `auto` |
 | `--readonly` | Same as approval mode `readonly` |
 | `--version` | Print version |
@@ -415,23 +427,23 @@ Example output (illustrative, not a real run):
 
 Real-model run (`deepseek-chat`, 2026-12-31, 13 tasks, baseline in `docs/eval-baseline-deepseek-chat.json`):
 
-| Task | Result | Turns | Tokens | Time |
-| --- | --- | --- | --- | --- |
-| `add-function-and-use` | passed | 4 | 5732 | 3.33s |
-| `add-upper-flag` | passed | 5 | 7994 | 4.05s |
-| `break-import-cycle` | passed | 5 | 8343 | 4.78s |
-| `create-config` | passed | 2 | 2424 | 1.34s |
-| `create-helper-module` | passed | 5 | 6832 | 4.67s |
-| `fix-boundary-case` | failed | 8 | 19389 | 10.84s |
-| `fix-cache-expiry` | passed | 6 | 12119 | 7.91s |
-| `fix-failing-test` | passed | 6 | 9857 | 5.61s |
-| `fix-import` | passed | 4 | 5385 | 3.07s |
-| `fix-off-by-one` | passed | 3 | 3777 | 1.73s |
-| `remove-unused-function` | passed | 5 | 7234 | 3.77s |
-| `rename-function` | passed | 5 | 7327 | 4.23s |
-| `search-and-report` | passed | 5 | 6738 | 3.26s |
+| Task | Result | Turns | Tokens | Time | Cost |
+| --- | --- | --- | --- | --- | --- |
+| `add-function-and-use` | passed | 5 | 7329 | 5.79s | $0.0023 |
+| `add-upper-flag` | passed | 5 | 8178 | 7.12s | $0.0026 |
+| `break-import-cycle` | passed | 5 | 8279 | 6.50s | $0.0026 |
+| `create-config` | passed | 2 | 2422 | 2.27s | $0.0007 |
+| `create-helper-module` | passed | 5 | 7310 | 5.34s | $0.0022 |
+| `fix-boundary-case` | passed | 6 | 10488 | 18.79s | $0.0032 |
+| `fix-cache-expiry` | passed | 7 | 13862 | 9.99s | $0.0043 |
+| `fix-failing-test` | passed | 5 | 8771 | 7.19s | $0.0026 |
+| `fix-import` | passed | 4 | 5393 | 4.43s | $0.0016 |
+| `fix-off-by-one` | passed | 4 | 5229 | 4.99s | $0.0016 |
+| `remove-unused-function` | passed | 5 | 7311 | 10.81s | $0.0023 |
+| `rename-function` | passed | 5 | 7306 | 5.35s | $0.0023 |
+| `search-and-report` | passed | 5 | 6736 | 4.68s | $0.0020 |
 
-12/13 passed, 103,151 tokens total, 58.59s. The single failure is instructive: `fix-boundary-case` actually passed both checks, but the agent kept going after fixing the code and hit the 8-turn `max_turns` limit, so `stop_reason != completed` counts as failed — a real "got it right but did not stop" behaviour issue, more informative than an all-green screenshot. The three new hard tasks all passed (5–6 turns). Results are saved in `docs/eval-baseline-deepseek-chat.json`; compare with `uv run mini eval --compare docs/eval-baseline-deepseek-chat.json`. Re-running the full eval needs a dev environment (with `pytest`, since some tasks run `python -m pytest`) and a working model configuration (env vars or `config.toml`).
+13/13 passed, 98,614 tokens total, 93.26s, **$0.0305** at the reference `[pricing]` rates. Run-to-run variance is real and worth stating: the previous run of the same model on the same 13 tasks scored 12/13, with `fix-boundary-case` failing because both checks passed but the agent exhausted 8 turns (`max_turns`) — "fixed it but would not stop". This run solved that task in 6 turns. Results are saved in `docs/eval-baseline-deepseek-chat.json`; compare with `uv run mini eval --compare docs/eval-baseline-deepseek-chat.json`. Re-running the full eval needs a dev environment (with `pytest`, since some tasks run `python -m pytest`) and a working model configuration (env vars or `config.toml`).
 
 Task file format:
 
@@ -490,7 +502,7 @@ ok mcp: 0 server(s) configured
 all checks passed
 ```
 
-- Checks: `python` (>= 3.12), `config` (loading/validation), `api_key` (ok with a key or custom base URL, otherwise warn), `workspace` (exists and writable), `trust` (warn when project resources exist but the workspace is untrusted), `state` (`MINI_HOME` writable with session count / audit presence), `mcp` (number of configured servers)
+- Checks: `python` (>= 3.12), `config` (loading/validation), `api_key` (ok with a key or custom base URL, otherwise warn), `sandbox` (always ok for local; checks the Docker executable for docker and fails when missing), `workspace` (exists and writable), `trust` (warn when project resources exist but the workspace is untrusted), `state` (`MINI_HOME` writable with session count / audit presence), `mcp` (number of configured servers)
 - Returns exit code 1 when any check is `fail`; warnings alone return 0
 - `--json` prints `{"ok": true/false, "checks": [{"name", "status", "detail"}]}` for scripting
 
@@ -508,7 +520,7 @@ uv build
 make gate
 ```
 
-Tests never access the network: provider tests build SSE via httpx `MockTransport`, loop and sub-agent tests use `FakeProvider`, MCP tests spawn a local temporary Python script as a server, `tests/test_e2e.py` launches the real CLI subprocess against a local mock SSE server, `tests/test_path_safety.py` pins symlink escape boundaries, and `tests/test_eval_quality.py` guards the eval suite itself. `mypy` is strict over `src` and `tests`, and the coverage gate is 90%. CI runs on Ubuntu / Windows / macOS × Python 3.12 plus Ubuntu × Python 3.13; 3.13 was also verified locally (387 passed, 9 skipped).
+Tests never access the network: provider tests build SSE via httpx `MockTransport`, loop and sub-agent tests use `FakeProvider`, MCP tests spawn a local temporary Python script as a server, `tests/test_e2e.py` launches the real CLI subprocess against a local mock SSE server, and dedicated suites pin path boundaries, sandbox arguments/reaping, anchored accounting and overflow recovery, timing/pricing/cache affinity, and event/message wire contracts. `mypy` is strict over `src` and `tests`, and the coverage gate is 90%. CI runs the full gate on Ubuntu / Windows / macOS with Python 3.12 (`test`) and lint/format/mypy/pytest on all three OS with Python 3.13 (`test-py313`).
 
 Optional pre-commit hooks (ruff/mypy on commit, pytest before push):
 
@@ -531,12 +543,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for collaboration conventions, [SECURITY.
 
 ## Release
 
-Repository: <https://github.com/li202412/mini-agent>. `0.6.0` is on the repository with CI; the `0.7.0` changes (symlink boundary hardening, harder evals with meta-tests, Python 3.13, README redesign) are on the current branch but have **not** been tagged, released, or published to PyPI yet. Manual steps:
+Repository: <https://github.com/li202412/mini-agent>. `0.7.0` is merged into `main`; the `0.8.0` changes (Docker sandbox backend, anchored context accounting and overflow recovery, timing/pricing/cache affinity, error attribution, root `AGENTS.md` and event contract tests) are on the current branch but have **not** been tagged, released, or published to PyPI yet. Manual steps:
 
 1. Sync versions: `project.version` in `pyproject.toml` and `__version__` in `src/mini_agent/__init__.py`, then run `uv lock` (CI checks both match).
 2. Update `CHANGELOG.md` and commit.
 3. Configure PyPI trusted publishing: owner `li202412`, repo `mini-agent`, workflow `publish.yml`, environment `pypi`.
-4. Tag and push: `git tag v0.7.0 && git push origin v0.7.0`.
+4. Tag and push: `git tag v0.8.0 && git push origin v0.8.0`.
 5. Create a GitHub Release for the tag; `publish.yml` triggers only on `release: published` and verifies `pyproject.toml`, `__version__`, and the tag (without `v`) all match before building and publishing via PyPI trusted publishing.
 6. After publishing, verify with `uv tool install mini-agent` and `mini --version`.
 
@@ -564,7 +576,9 @@ Repository: <https://github.com/li202412/mini-agent>. `0.6.0` is on the reposito
 - [x] Engineering governance: CHANGELOG / CONTRIBUTING / SECURITY / issue and PR templates / Dependabot / coverage gate / wheel smoke
 - [x] 0.6.0 hardening and release prep: atomic writes, shared redaction, MCP output limit, whole-file NUL detection, multi-backup audit log, history byte cap, config permission warning, `stream_options` fallback, sub-agent session pruning, `mini doctor`, `--config`, E2E tests, 90% coverage, security workflow, bilingual docs, public GitHub repository
 - [x] 0.7.0 competitiveness pass: `grep` symlink escape fix + path-boundary regression tests, 3 harder multi-file tasks and eval meta-tests (seeds must fail / reference solutions must pass), regenerated 13-task `deepseek-chat` baseline, Python 3.13 matrix, reproducible terminal demo, README redesign
-- [ ] Publish 0.7.0: tag, GitHub Release, first PyPI trusted-publishing release
+- [x] 0.7.0 merged into main: symlink boundary hardening, harder evals with meta-tests, Python 3.13, README redesign
+- [x] 0.8.0 inspired by Tau: Docker sandbox execution backend, provider-usage-anchored context accounting and overflow recovery, TTFT/TPS/cost observability, `prompt_cache_key` session affinity, error attribution, root `AGENTS.md` and event contract tests
+- [ ] Publish 0.8.0: tag, GitHub Release, first PyPI trusted-publishing release
 - [ ] Optional next steps: native Anthropic provider, containerised exec backend, real tokenizer and cost accounting
 - [ ] TUI / JSONL RPC / plugin system (explicit non-goals, revisit on demand)
 
@@ -613,30 +627,35 @@ mini-agent/
 │       ├── tools.py           # built-in coding tools
 │       ├── trust.py           # project trust store
 │       └── evals/             # evals: models / loader / runner / 13 built-in tasks (10 core + 3 harder)
-├── tests/                     # 387 pytest cases (including real CLI subprocess E2E)
+├── tests/                     # 461 pytest cases (including real CLI subprocess E2E)
 │   ├── conftest.py            # autouse MINI_HOME isolation
 │   ├── test_doctor.py         # mini doctor states and --json
 │   ├── test_e2e.py            # subprocess + local mock SSE server
 │   ├── test_path_safety.py    # path-boundary regressions: symlink escapes / escaping walk entries
-│   └── test_eval_quality.py   # eval meta-tests: seeds must fail, reference solutions must pass
+│   ├── test_eval_quality.py   # eval meta-tests: seeds must fail, reference solutions must pass
+│   ├── test_sandbox.py        # Docker sandbox args/timeout/cancel reaping, config and doctor
+│   ├── test_context_recovery.py  # anchored accounting, overflow compact-retry, session cache key
+│   ├── test_observability.py  # timing, pricing, cache affinity, provider error attribution
+│   └── test_event_contract.py # event and message wire contract
 ├── scripts/
 │   └── render_demo.py         # real CLI + local mock model → docs/demo.svg
 ├── docs/
 │   ├── design.md              # design notes and trade-offs (with a decision quick-index)
 │   ├── demo.svg               # README terminal demo (reproducible)
-│   └── eval-baseline-deepseek-chat.json  # deepseek-chat 13-task baseline (12/13)
+│   └── eval-baseline-deepseek-chat.json  # deepseek-chat 13-task baseline (13/13, with cost_usd)
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   ├── dependabot.yml         # weekly uv and github-actions updates
 │   └── workflows/
-│       ├── ci.yml             # Ubuntu / Windows / macOS × Python 3.12 + Ubuntu × Python 3.13: version check / lint / format / mypy / pytest + coverage / build / wheel smoke / actionlint
+│       ├── ci.yml             # test (3 OS × Python 3.12, full gate + coverage + wheel smoke) + test-py313 (3 OS × Python 3.13) + workflow-lint
 │       ├── security.yml       # bandit / pip-audit / gitleaks (push, PR, weekly, manual)
 │       └── publish.yml        # release: verify tag + pyproject + __version__, publish to PyPI
 ├── .pre-commit-config.yaml
 ├── CHANGELOG.md
 ├── CODE_OF_CONDUCT.md
+├── AGENTS.md                  # instructions for coding agents (boundaries, gates, docs)
 ├── CONTRIBUTING.md
 ├── SECURITY.md
 ├── Makefile                   # sync / fmt / lint / typecheck / test / cov / build / gate

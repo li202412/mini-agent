@@ -96,10 +96,14 @@ async def parse_stream(
         chunk = parse_chunk(data)
         error = chunk.get("error")
         if error is not None:
-            message = (
-                (error.get("message") or str(error)) if isinstance(error, dict) else str(error)
-            )
-            raise ProviderError(f"stream error: {redact_secrets(message)}", retryable=False)
+            if isinstance(error, dict):
+                message = str(error.get("message") or error)
+                code = error.get("code") or error.get("type")
+                prefix = f"stream error ({code})" if code else "stream error"
+            else:
+                message = str(error)
+                prefix = "stream error"
+            raise ProviderError(f"{prefix}: {redact_secrets(message)}", retryable=False)
         usage = parse_usage(chunk.get("usage")) or usage
         choices = chunk.get("choices")
         if not isinstance(choices, list) or not choices:

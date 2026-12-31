@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from rich.console import Console
@@ -21,7 +22,10 @@ from mini_agent.events import (
     ToolStarted,
     TurnFinished,
 )
+from mini_agent.messages import ResponseTiming
 from mini_agent.provider_events import TextDelta, ThinkingDelta
+from mini_agent.usage import Usage
+from mini_ai.pricing import ModelPrice, cost_for_usage
 from mini_ai.redact import redact_secrets
 
 if TYPE_CHECKING:
@@ -62,9 +66,18 @@ def print_diff(console: Console, preview: str) -> None:
 class Renderer:
     """Print streamed text and compact tool activity to a console."""
 
-    def __init__(self, console: Console | None = None) -> None:
+    def __init__(
+        self,
+        console: Console | None = None,
+        *,
+        model: str | None = None,
+        prices: Mapping[str, ModelPrice] | None = None,
+    ) -> None:
         self.console = console or Console()
+        self.model = model
+        self.prices = prices
         self._mid_line = False
+        self._last_timing: ResponseTiming | None = None
 
     def render(self, event: AgentEvent) -> None:
         if isinstance(event, TextDelta):
@@ -97,13 +110,12 @@ class Renderer:
                 f"{escape(first_line[:160])}"
             )
         elif isinstance(event, AssistantMessageDone):
+            self._last_timing = event.message.timing
             self._end_line()
         elif isinstance(event, TurnFinished):
             if event.usage is not None:
                 self._end_line()
-                self.console.print(
-                    f"[dim]tokens: in={event.usage.input_tokens} out={event.usage.output_tokens}[/]"
-                )
+                self.console.print(f"[dim]{self._usage_line(event.usage)}[/]")
         elif isinstance(event, CompactionStarted):
             self._end_line()
             self.console.print(f"[dim]compacting context (~{event.tokens_before} tokens)...[/]")
@@ -136,6 +148,20 @@ class Renderer:
                 self.console.print(f"[yellow]stopped: {event.stop_reason}[/]")
             elif event.finish_reason == "length":
                 self.console.print("[yellow]warning: response truncated (finish_reason=length)[/]")
+
+    def _usage_line(self, usage: Usage) -> str:
+        parts = [f"tokens: in={usage.input_tokens} out={usage.output_tokens}"]
+        timing = self._last_timing
+        if timing is not None:
+            parts.append(f"ttft={timing.time_to_first_output_ms}ms")
+            if timing.total_duration_ms > 0 and usage.output_tokens > 0:
+                speed = usage.output_tokens / (timing.total_duration_ms / 1000)
+                parts.append(f"speed={speed:.1f} tok/s")
+        if self.model:
+            cost = cost_for_usage(self.model, usage, self.prices)
+            if cost is not None:
+                parts.append(f"cost=${cost:.4f}")
+        return "  ".join(parts)
 
     def _end_line(self) -> None:
         if self._mid_line:

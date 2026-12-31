@@ -11,12 +11,13 @@ from mini_agent.cancel import CancelToken
 from mini_agent.events import (
     AgentError,
     AgentEvent,
+    AgentFinished,
     CompactionFinished,
     CompactionStarted,
     TurnFinished,
 )
 from mini_agent.harness import AgentHarness, AgentHarnessConfig
-from mini_agent.messages import Message
+from mini_agent.messages import AssistantMessage, Message
 from mini_agent.provider import ModelProvider, ProviderError
 from mini_agent.session import JsonlSessionStorage, SessionError
 from mini_agent.tool_history import repair_tool_history
@@ -28,6 +29,7 @@ from mini_coding.config import Settings
 from mini_coding.context_window import (
     CompactionError,
     CompactionResult,
+    ContextAnchor,
     compact_history,
     estimate_history_tokens,
     needs_compaction,
@@ -104,6 +106,7 @@ class CodingSession:
         self.skills = list(skills)
         self.prompts = list(prompts)
         self.mcp_clients = list(mcp_clients)
+        self._anchor: ContextAnchor | None = None
 
     @classmethod
     async def create(
@@ -133,7 +136,10 @@ class CodingSession:
             mode=settings.approval_mode,
             session_id=session_id,
         )
-        tools = create_coding_tools()
+        tools = create_coding_tools(
+            sandbox=settings.sandbox,
+            sandbox_image=settings.sandbox_image,
+        )
         tools.register(
             SubagentTool(
                 provider=provider,
@@ -168,6 +174,7 @@ class CodingSession:
                 on_message=storage.append_message if storage is not None else None,
                 before_tool_call=before_tool_call,
                 parallel_tool_calls=settings.parallel_tool_calls,
+                cache_key=session_id,
             ),
             messages=history,
         )
@@ -190,6 +197,7 @@ class CodingSession:
             self.provider.model = name  # type: ignore[attr-defined]
         if self.storage is not None:
             self.storage.append_entry("model_change", model=name)
+        self._anchor = None
 
     def use_storage(self, storage: JsonlSessionStorage | None) -> None:
         """Switch the active session storage and replay its messages."""
@@ -197,8 +205,11 @@ class CodingSession:
             _repair_storage(storage)
         self.storage = storage
         self.harness.config.on_message = storage.append_message if storage is not None else None
+        raw_session_id = storage.metadata.get("id") if storage is not None else None
+        self.harness.config.cache_key = raw_session_id if isinstance(raw_session_id, str) else None
         self.harness.replace_messages(storage.messages() if storage is not None else [])
         self.tracker = UsageTracker()
+        self._anchor = None
 
     def new(self) -> Path:
         """Start a fresh session file and switch to it."""
@@ -219,6 +230,7 @@ class CodingSession:
             raise SessionError("session persistence is disabled")
         self.storage.fork(entry_id)
         self.harness.replace_messages(self.storage.messages())
+        self._anchor = None
 
     def label(self, entry_id: str, text: str) -> None:
         """Attach a label to an entry without changing the conversation."""
@@ -227,13 +239,18 @@ class CodingSession:
         self.storage.label(entry_id, text)
 
     async def prompt(self, text: str) -> AsyncGenerator[AgentEvent, None]:
-        """Compact when needed, then stream one prompt through the harness."""
+        """Compact when needed, then stream one prompt through the harness.
+
+        A provider-reported context overflow triggers one forced compaction and
+        retry on the same history instead of surfacing the error immediately.
+        """
         compaction_usage: Usage | None = None
         if needs_compaction(
             self.harness.messages,
             settings=self.settings,
             system_prompt=self.harness.config.system_prompt,
             tools=self.tools.schemas(),
+            anchor=self._anchor,
         ):
             yield CompactionStarted(tokens_before=estimate_history_tokens(self.harness.messages))
             try:
@@ -255,21 +272,71 @@ class CodingSession:
                     removed=compacted.removed,
                 )
 
-        stream = self.harness.prompt(text)
-        try:
-            async for event in stream:
-                if isinstance(event, TurnFinished):
-                    usage = event.usage
-                    if compaction_usage is not None:
-                        usage = compaction_usage + usage if usage is not None else compaction_usage
-                        compaction_usage = None
-                    self.tracker.record_turn(usage)
-                    yield TurnFinished(turn=event.turn, usage=usage)
-                    continue
-                yield event
-        finally:
-            await stream.aclose()
-            self.repair()
+        allow_overflow_retry = True
+        first_attempt = True
+        while True:
+            stream = self.harness.prompt(text) if first_attempt else self.harness.continue_loop()
+            first_attempt = False
+            overflowed = False
+            try:
+                async for event in stream:
+                    if isinstance(event, TurnFinished):
+                        usage = event.usage
+                        if compaction_usage is not None:
+                            usage = (
+                                compaction_usage + usage if usage is not None else compaction_usage
+                            )
+                            compaction_usage = None
+                        self.tracker.record_turn(usage)
+                        self._update_anchor(event.usage)
+                        yield TurnFinished(turn=event.turn, usage=usage)
+                        continue
+                    if (
+                        allow_overflow_retry
+                        and isinstance(event, AgentError)
+                        and event.kind == "context_overflow"
+                    ):
+                        overflowed = True
+                        continue
+                    if overflowed and isinstance(event, AgentFinished):
+                        continue
+                    yield event
+            finally:
+                await stream.aclose()
+                self.repair()
+            if not overflowed:
+                return
+
+            allow_overflow_retry = False
+            yield CompactionStarted(tokens_before=estimate_history_tokens(self.harness.messages))
+            try:
+                recovered = await compact_history(
+                    self.harness.messages,
+                    provider=self.provider,
+                    settings=self.settings,
+                    cancel=CancelToken(),
+                )
+            except (ProviderError, CompactionError) as exc:
+                yield AgentError(
+                    f"context overflow recovery failed: {exc}", kind="context_overflow"
+                )
+                yield AgentFinished("error")
+                return
+            if recovered is None:
+                yield AgentError(
+                    "context overflow: history could not be compacted further",
+                    kind="context_overflow",
+                )
+                yield AgentFinished("error")
+                return
+            self._apply_compaction(recovered)
+            if recovered.usage is not None:
+                self.tracker.add(recovered.usage)
+            yield CompactionFinished(
+                tokens_before=recovered.tokens_before,
+                tokens_after=recovered.tokens_after,
+                removed=recovered.removed,
+            )
 
     async def compact(self) -> CompactionResult | None:
         """Summarize older messages on demand; ``None`` when nothing to compact."""
@@ -310,7 +377,18 @@ class CodingSession:
         if callable(close_provider):
             await close_provider()
 
+    def _update_anchor(self, usage: Usage | None) -> None:
+        """Anchor context accounting to the latest successful provider response."""
+        if usage is None or usage.input_tokens <= 0:
+            return
+        messages = self.harness.messages
+        for index in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[index], AssistantMessage):
+                self._anchor = ContextAnchor(input_tokens=usage.input_tokens, message_index=index)
+                return
+
     def _apply_compaction(self, result: CompactionResult) -> None:
         self.harness.replace_messages(result.messages)
+        self._anchor = None
         if self.storage is not None:
             self.storage.append_compaction(result)

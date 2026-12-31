@@ -25,6 +25,7 @@ class ModelProvider(Protocol):
         system_prompt: str,
         tools: list[dict[str, Any]],
         cancel: CancelToken,
+        cache_key: str | None = None,
     ) -> AsyncIterator[ProviderEvent]: ...
 
 
@@ -35,3 +36,4 @@ class ProviderRequest:
     messages: list[Message]
     system_prompt: str
     tools: list[dict[str, Any]]
+    cache_key: str | None = None
