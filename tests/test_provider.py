@@ -4,9 +4,10 @@ import httpx
 import pytest
 
 from mini_agent.cancel import CancelToken
-from mini_agent.events import ProviderDone, TextDelta, ThinkingDelta, ToolCallReady
 from mini_agent.messages import UserMessage
-from mini_agent.provider import OpenAICompatibleProvider, ProviderError
+from mini_agent.provider_events import ProviderDone, TextDelta, ThinkingDelta, ToolCallReady
+from mini_ai.errors import ProviderError
+from mini_ai.openai_compatible import OpenAICompatibleProvider
 
 SSE_BODY = "\n".join(
     [

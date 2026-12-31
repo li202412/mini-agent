@@ -3,10 +3,10 @@ from typing import Any
 
 import pytest
 
-from mini_agent.cli import main
-from mini_agent.events import ProviderDone, TextDelta
-from mini_agent.provider import FakeProvider
-from mini_agent.session import Session
+from mini_agent.provider_events import ProviderDone, TextDelta
+from mini_agent.session import JsonlSessionStorage
+from mini_ai.fake import FakeProvider
+from mini_coding.cli import main
 
 
 def _factory(provider: FakeProvider):
@@ -43,7 +43,7 @@ def test_one_shot_persists_and_resumes_session(
     )
     capsys.readouterr()
 
-    stored = Session.load(session_path)
+    stored = JsonlSessionStorage.load(session_path)
     assert [type(message).__name__ for message in stored.messages] == [
         "UserMessage",
         "AssistantMessage",

@@ -1,46 +1,11 @@
-"""Events emitted by providers and by the agent loop."""
+"""Events emitted by the agent loop and consumed by frontends."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 from mini_agent.messages import AssistantMessage, ToolCall, ToolResultMessage
-
-# -- provider events ---------------------------------------------------------
-
-
-@dataclass(frozen=True, slots=True)
-class TextDelta:
-    """A chunk of assistant text."""
-
-    text: str
-
-
-@dataclass(frozen=True, slots=True)
-class ThinkingDelta:
-    """A chunk of model reasoning text, when the provider exposes it."""
-
-    text: str
-
-
-@dataclass(frozen=True, slots=True)
-class ToolCallReady:
-    """A fully assembled tool call."""
-
-    tool_call: ToolCall
-
-
-@dataclass(frozen=True, slots=True)
-class ProviderDone:
-    """The provider finished one response."""
-
-    finish_reason: str = "stop"
-
-
-ProviderEvent = TextDelta | ThinkingDelta | ToolCallReady | ProviderDone
-
-
-# -- agent loop events -------------------------------------------------------
+from mini_agent.provider_events import TextDelta, ThinkingDelta
 
 
 @dataclass(frozen=True, slots=True)

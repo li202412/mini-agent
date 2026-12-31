@@ -5,8 +5,8 @@ from mini_agent.messages import (
     UserMessage,
     message_from_dict,
     message_to_dict,
-    to_openai_messages,
 )
+from mini_ai.openai_compatible import to_openai_messages
 
 
 def test_message_round_trip() -> None:

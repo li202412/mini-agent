@@ -14,7 +14,7 @@ dependencies = [
 ]
 
 [project.scripts]
-mini = "mini_agent.cli:main"
+mini = "mini_coding.cli:main"
 
 [dependency-groups]
 dev = [
@@ -25,7 +25,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/mini_agent"]
+packages = ["src/mini_agent", "src/mini_ai", "src/mini_coding"]
 
 [tool.ruff]
 line-length = 100
@@ -42,7 +42,7 @@ indent-style = "space"
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["mini_agent"]
+packages = ["mini_agent", "mini_ai", "mini_coding"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

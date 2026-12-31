@@ -2,17 +2,22 @@ import sys
 from pathlib import Path
 
 from mini_agent.cancel import CancelToken
-from mini_agent.tools import ToolContext, default_tools
-from mini_agent.tools.fs import EditTool, ReadTool, WriteTool
-from mini_agent.tools.shell import BashTool
+from mini_agent.tools import ToolContext
+from mini_coding.tools import (
+    BashTool,
+    EditTool,
+    ReadTool,
+    WriteTool,
+    create_coding_tools,
+)
 
 
 def _ctx(tmp_path: Path) -> ToolContext:
     return ToolContext(workspace=tmp_path, cancel=CancelToken())
 
 
-def test_default_tools_expose_expected_names() -> None:
-    assert default_tools().names() == ["read", "write", "edit", "bash"]
+def test_coding_tools_expose_expected_names() -> None:
+    assert create_coding_tools().names() == ["read", "write", "edit", "bash"]
 
 
 async def test_write_and_read_round_trip(tmp_path: Path) -> None:

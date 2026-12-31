@@ -1,4 +1,4 @@
-"""Context compaction: estimate token usage and summarize older messages."""
+"""Context window management: estimate token usage and summarize older messages."""
 
 from __future__ import annotations
 
@@ -8,15 +8,15 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from mini_agent.cancel import CancelToken
-from mini_agent.config import Settings
-from mini_agent.events import ProviderDone, TextDelta
 from mini_agent.messages import (
     AssistantMessage,
     Message,
     ToolResultMessage,
     UserMessage,
 )
-from mini_agent.provider import Provider
+from mini_agent.provider import ModelProvider
+from mini_agent.provider_events import ProviderDone, TextDelta
+from mini_coding.config import Settings
 
 SUMMARY_SYSTEM_PROMPT = """\
 You summarize a coding-agent conversation so the agent can keep working with less context.
@@ -124,7 +124,7 @@ class CompactionResult:
 async def summarize_messages(
     messages: Sequence[Message],
     *,
-    provider: Provider,
+    provider: ModelProvider,
     cancel: CancelToken,
 ) -> str:
     """Ask the model for a compact summary of ``messages``."""
@@ -148,7 +148,7 @@ async def summarize_messages(
 async def compact_history(
     messages: Sequence[Message],
     *,
-    provider: Provider,
+    provider: ModelProvider,
     settings: Settings,
     cancel: CancelToken,
     keep_tokens: int | None = None,

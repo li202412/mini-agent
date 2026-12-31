@@ -1,0 +1,36 @@
+"""Filesystem locations for mini-agent's user-level state."""
+
+from __future__ import annotations
+
+import os
+from datetime import datetime
+from pathlib import Path
+from uuid import uuid4
+
+MINI_HOME_ENV = "MINI_HOME"
+DEFAULT_HOME_NAME = ".mini-agent"
+
+
+def mini_home() -> Path:
+    """Return the user-level state directory (``MINI_HOME`` overrides the default)."""
+    override = os.environ.get(MINI_HOME_ENV)
+    if override:
+        return Path(override).expanduser()
+    return Path.home() / DEFAULT_HOME_NAME
+
+
+def sessions_dir() -> Path:
+    return mini_home() / "sessions"
+
+
+def new_session_path(now: datetime | None = None) -> Path:
+    stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
+    return sessions_dir() / f"{stamp}-{uuid4().hex[:6]}.jsonl"
+
+
+def latest_session_path() -> Path | None:
+    directory = sessions_dir()
+    if not directory.is_dir():
+        return None
+    files = sorted(directory.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)
+    return files[0] if files else None

@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mini_ai.env import env_api_key, env_base_url, env_model
+
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_MAX_TURNS = 12
@@ -76,11 +78,9 @@ def load_settings(
 ) -> Settings:
     """Build settings from explicit values, falling back to environment variables."""
     environment = os.environ if env is None else env
-    resolved_key = (
-        api_key or environment.get("MINI_API_KEY") or environment.get("OPENAI_API_KEY") or ""
-    )
-    resolved_base = base_url or environment.get("MINI_BASE_URL") or DEFAULT_BASE_URL
-    resolved_model = model or environment.get("MINI_MODEL") or DEFAULT_MODEL
+    resolved_key = api_key or env_api_key(environment)
+    resolved_base = base_url or env_base_url(environment) or DEFAULT_BASE_URL
+    resolved_model = model or env_model(environment) or DEFAULT_MODEL
     resolved_limit = context_limit
     if resolved_limit is None:
         raw_limit = environment.get("MINI_CONTEXT_LIMIT")

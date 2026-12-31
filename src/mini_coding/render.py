@@ -14,11 +14,10 @@ from mini_agent.events import (
     AssistantMessageDone,
     CompactionFinished,
     CompactionStarted,
-    TextDelta,
-    ThinkingDelta,
     ToolFinished,
     ToolStarted,
 )
+from mini_agent.provider_events import TextDelta, ThinkingDelta
 
 
 class Renderer:

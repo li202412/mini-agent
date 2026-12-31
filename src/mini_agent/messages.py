@@ -1,8 +1,7 @@
-"""Conversation message models and OpenAI wire conversion."""
+"""Conversation message models and JSON serialization."""
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from typing import Any, Literal, cast
 
@@ -85,37 +84,3 @@ def message_from_dict(data: dict[str, Any]) -> Message:
             is_error=bool(data.get("is_error", False)),
         )
     raise ValueError(f"unknown message role: {role!r}")
-
-
-def to_openai_messages(messages: list[Message], system_prompt: str) -> list[dict[str, Any]]:
-    """Convert history to the OpenAI chat-completions message list."""
-    payload: list[dict[str, Any]] = []
-    if system_prompt:
-        payload.append({"role": "system", "content": system_prompt})
-    for message in messages:
-        if isinstance(message, UserMessage):
-            payload.append({"role": "user", "content": message.content})
-        elif isinstance(message, AssistantMessage):
-            entry: dict[str, Any] = {"role": "assistant", "content": message.content or None}
-            if message.tool_calls:
-                entry["tool_calls"] = [
-                    {
-                        "id": call.id,
-                        "type": "function",
-                        "function": {
-                            "name": call.name,
-                            "arguments": json.dumps(call.arguments, ensure_ascii=False),
-                        },
-                    }
-                    for call in message.tool_calls
-                ]
-            payload.append(entry)
-        else:
-            payload.append(
-                {
-                    "role": "tool",
-                    "tool_call_id": message.tool_call_id,
-                    "content": message.content,
-                }
-            )
-    return payload
