@@ -18,6 +18,8 @@
 - **流式事件**：文本、思考（`reasoning_content`）、工具调用全部流式解析；Agent 事件与 Provider 事件分层
 - **纯内核循环**：`run_agent_loop` 只依赖协议与 hook（`before_tool_call`、`on_message`、steering / follow_up），不感知压缩、审批、会话文件
 - **AgentHarness**：唯一状态持有者（消息、steering / follow_up 队列、取消令牌、事件订阅、历史修复），`prompt()` 是异步生成器
+- **并行工具调用**：同一轮多个 `tool_call` 审批按顺序串行、工具并发执行，结果与 `ToolFinished` 严格按原始调用顺序回填；`--no-parallel-tools` 或 `MINI_PARALLEL_TOOLS=0` 可关闭
+- **REPL 运行期 steering 与 `/cancel`**：交互式终端运行中输入普通文本注入 steering，输入 `/cancel` 取消当前运行；非 TTY 自动关闭并发读取，保持单次执行行为
 - **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage
 - **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`，`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
 - **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览，`a` 可本会话内放行
@@ -27,8 +29,8 @@
 - **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源需信任
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离
-- **评测体系**：TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计
-- **可测试性**：158 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
+- **评测体系**：7 个内置 TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计，支持 `--save` 保存基线与 `--compare` 对比（表格 / JSON）
+- **可测试性**：219 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
 
 ## 架构
 
@@ -94,7 +96,38 @@ uv run mini "帮我写一个快排"
 | `MINI_MODEL` | 模型名 | `gpt-4o-mini` |
 | `MINI_CONTEXT_LIMIT` | 上下文 token 预算（超过 80% 自动压缩） | `128000` |
 | `MINI_APPROVAL` | 审批模式：`ask` / `auto` / `readonly` | `ask` |
-| `MINI_HOME` | 用户级状态目录（会话、信任、Skills 等） | `~/.mini-agent` |
+| `MINI_PARALLEL_TOOLS` | 并行工具调用开关：`0/false/off/no` 关闭，`1/true/on/yes` 开启 | 开启 |
+| `MINI_HOME` | 用户级状态目录（配置、会话、信任、Skills 等） | `~/.mini-agent` |
+
+### 配置文件 `~/.mini-agent/config.toml`
+
+`config.toml` 是统一的用户级配置入口（也支持 `MINI_HOME` 重定向）：
+
+```toml
+# ~/.mini-agent/config.toml
+api_key = "sk-..."
+base_url = "https://api.deepseek.com/v1"
+model = "deepseek-chat"
+approval = "ask"            # ask / auto / readonly
+max_turns = 12
+context_limit = 128000
+compact_threshold = 0.8
+compaction_enabled = true
+retry_max_attempts = 3
+agents_md = true
+parallel_tools = true
+
+[mcp_servers.filesystem]
+command = "npx"
+args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+env = { NODE_NO_WARNINGS = "1" }
+timeout_seconds = 30
+```
+
+- 优先级：**CLI 参数 > 环境变量 > `config.toml` > 内置默认**
+- `--no-compact`、`--no-agents-md`、`--no-parallel-tools` 仅在显式指定时覆盖配置文件
+- 未知 key、类型错误、非法 `approval`、`mcp_servers.<name>` 缺少 `command` 或 `timeout_seconds` 非正数都会报 `ConfigError`，CLI 以退出码 2 退出
+- `api_key` 写在本地文件便于开发，请自行保护文件权限；CI 或共享环境建议改用环境变量
 
 ### 命令行参数
 
@@ -111,14 +144,17 @@ uv run mini "帮我写一个快排"
 | `--no-session` | 不落盘 |
 | `--no-retry` | 关闭 Provider 重试 |
 | `--no-agents-md` | 不加载 AGENTS.md |
+| `--no-parallel-tools` | 同一轮工具调用逐个串行执行 |
 | `--yolo` | 等价于审批模式 `auto` |
 | `--readonly` | 等价于审批模式 `readonly` |
 | `--version` | 版本 |
 
 子命令：
 
-- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC]`：运行评测
+- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH]`：运行评测，可保存基线与对比
 - `mini sessions`：列出已保存的会话文件
+
+交互式 REPL 运行期间（TTY）可以继续输入：普通文本会注入 steering，在下一轮模型请求前生效；输入 `/cancel` 取消当前运行；`exit` / `quit` 退出。
 
 ### 斜杠命令
 
@@ -205,7 +241,7 @@ uv run mini "帮我写一个快排"
 
 ## MCP 配置
 
-用户级配置文件 `~/.mini-agent/mcp.json` 始终加载；项目级 `<workspace>/.mcp.json` 仅在信任后加载：
+MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（见上文配置示例），也兼容旧的 `~/.mini-agent/mcp.json`；项目级 `<workspace>/.mcp.json` 仅在信任后加载：
 
 ```json
 {
@@ -213,12 +249,15 @@ uv run mini "帮我写一个快排"
     "filesystem": {
       "command": "npx",
       "args": ["-y", "@modelcontextprotocol/server-filesystem", "."],
-      "env": {"NODE_NO_WARNINGS": "1"}
+      "env": {"NODE_NO_WARNINGS": "1"},
+      "timeout_seconds": 30
     }
   }
 }
 ```
 
+- 合并顺序：`~/.mini-agent/mcp.json` < `~/.mini-agent/config.toml [mcp_servers]` < `<workspace>/.mcp.json`（需信任），同名后者覆盖
+- `timeout_seconds` 控制单次 JSON-RPC 请求超时，默认 30 秒
 - 启动时完成 `initialize` 握手与 `tools/list`，把每个远端工具包装成 `mcp__<server>__<tool>`
 - 协议为行分隔 JSON-RPC 2.0，基于标准库 `asyncio.create_subprocess_exec`，不引入官方 SDK
 - 单个 Server 启动失败只记录 warning 并跳过，不影响其他工具
@@ -251,13 +290,16 @@ uv run mini "帮我写一个快排"
 
 ## 评测
 
-内置 4 个任务（`src/mini_coding/evals/tasks/*.toml`）：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过。
+内置 7 个任务（`src/mini_coding/evals/tasks/*.toml`）：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件。
 
 ```bash
-uv run mini eval                      # rich 表格 + 汇总
-uv run mini eval --filter rename      # 按任务 id 子串过滤
-uv run mini eval --json               # JSON 输出，便于脚本处理
+uv run mini eval                                  # rich 表格 + 汇总
+uv run mini eval --filter rename                  # 按任务 id 子串过滤
+uv run mini eval --json                           # JSON 输出，便于脚本处理
 uv run mini eval --tasks ./my-tasks --timeout 120
+uv run mini eval --save eval-baseline.json        # 保存本次结果作为基线
+uv run mini eval --compare eval-baseline.json     # 与基线对比（表格）
+uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 ```
 
 示例输出：
@@ -275,7 +317,7 @@ uv run mini eval --tasks ./my-tasks --timeout 120
 3/4 passed  tokens=9436  time=18.10s
 ```
 
-真实模型实测（`deepseek-chat`，2026-12-31）：
+真实模型实测（`deepseek-chat`，2026-12-31，当时内置 4 个任务；0.3.0 新增的 3 个任务尚未用真实模型重跑）：
 
 | 任务 | 结果 | 轮数 | tokens | 耗时 |
 | --- | --- | --- | --- | --- |
@@ -284,7 +326,7 @@ uv run mini eval --tasks ./my-tasks --timeout 120
 | `fix-off-by-one` | passed | 4 | 4968 | 2.90s |
 | `rename-function` | passed | 5 | 7195 | 4.12s |
 
-4/4 passed，总计 25835 tokens、14.43s。
+4/4 passed，总计 25835 tokens、14.43s。新任务可用 `uv run mini eval` 在配置好模型的终端重跑，并用 `--save` / `--compare` 对比。
 
 任务文件格式：
 
@@ -317,7 +359,8 @@ command = "python -m pytest -q"
 
 - 检查类型：`file_exists`、`file_contains`、`file_not_contains`、`command_succeeds`（`python ...` 自动替换为当前解释器）
 - 每个任务在独立临时工作区运行，统计 `turns`、`usage`、`duration_seconds`、`stop_reason`、失败检查详情
-- 退出码：全部通过 0，有失败 1，加载/配置错误 2
+- `--save` 写入与 `--json` 相同结构的结果数组；`--compare` 按任务输出 `improved / regressed / same / new / missing`
+- 退出码：全部通过 0，有失败 1，加载/配置错误或基线读取失败 2
 
 ## 开发
 
@@ -344,6 +387,10 @@ uv build
 - [x] 子 Agent 工具
 - [x] MCP stdio 客户端
 - [x] 内置评测与文档
+- [x] 并行工具调用与有序结果回填
+- [x] REPL 运行期 steering 与 `/cancel`
+- [x] `config.toml` 配置体系与 MCP 配置统一
+- [x] 评测扩展（7 任务）与基线保存 / 对比
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构
@@ -375,7 +422,8 @@ mini-agent/
 │       ├── approvals.py       # 审批策略 / 预览 / before_tool_call
 │       ├── cli.py             # 入口、REPL、eval / sessions 子命令
 │       ├── commands.py        # 斜杠命令注册表
-│       ├── config.py          # Settings
+│       ├── config.py          # Settings 与优先级解析
+│       ├── config_file.py     # config.toml 加载与校验
 │       ├── context_window.py  # token 估算与压缩
 │       ├── mcp.py             # MCP stdio 客户端与工具适配
 │       ├── paths.py           # 会话/子 Agent/用户目录
@@ -386,8 +434,9 @@ mini-agent/
 │       ├── system_prompt.py   # 系统提示词拼装
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
-│       └── evals/             # 评测：models / loader / runner / tasks/*.toml
-├── tests/                     # 158 个 pytest 用例
+│       └── evals/             # 评测：models / loader / runner / 7 个内置任务
+├── tests/                     # 219 个 pytest 用例
+│   └── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
 ├── docs/design.md             # 设计说明与取舍
 ├── .github/workflows/ci.yml   # lint / format / mypy / pytest / uv build
 ├── pyproject.toml

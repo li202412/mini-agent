@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.2.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.3.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 目标与非目标
 
@@ -27,7 +27,7 @@ mini_coding  ──▶  mini_ai  ──▶  mini_agent
 | --- | --- |
 | `mini_agent` | `messages`、`events`、`provider`（协议）、`provider_events`、`tools`（协议/注册表）、`tool_history`、`usage`、`cancel`、`loop`、`harness`、`session`（entries/tree/memory/jsonl/storage） |
 | `mini_ai` | `errors`、`env`、`http`、`retry`、`stream`、`openai_compatible`、`fake` |
-| `mini_coding` | `config`、`paths`、`session`（CodingSession）、`system_prompt`、`tools`、`approvals`、`context_window`、`resources`、`trust`、`subagent`、`mcp`、`commands`、`render`、`cli`、`evals` |
+| `mini_coding` | `config`、`config_file`、`paths`、`session`（CodingSession）、`system_prompt`、`tools`、`approvals`、`context_window`、`resources`、`trust`、`subagent`、`mcp`、`commands`、`render`、`cli`、`evals` |
 
 `tests/test_architecture.py` 用 AST 断言：`mini_agent` 只 import 标准库；`mini_ai` 不 import `rich`/`mini_coding`；`mini_agent` 不 import `rich`/`httpx`/`mini_ai`/`mini_coding`。
 
@@ -45,7 +45,7 @@ CLI/REPL
 - **`run_agent_loop` 保持纯粹**：不感知压缩、审批、会话文件、工作区策略；这些都在 Harness / CodingSession / 工具层通过回调与 hook 注入（`before_tool_call`、`on_message`、`get_steering_messages`、`get_follow_up_messages`）
 - **`AgentHarness` 是唯一状态持有者**：消息列表、steering/follow_up 队列、取消令牌、事件监听器、运行中互斥都在 Harness；`prompt()` 是异步生成器，取消后的历史修复在 `finally` 中完成
 - **`CodingSession` 是唯一装配点**：provider、工具、审批 hook、会话存储、系统提示词、压缩、Skills/提示模板、子 Agent、MCP 生命周期都在这里组装；`cli.py` 只做参数解析、REPL 输入、命令分发和渲染
-- **单事件循环**：整个进程一个 `asyncio.run`；REPL 输入用 `asyncio.to_thread`；MCP 子进程与子 Agent 共享同一 loop，`CodingSession.aclose()` 统一关闭
+- **单事件循环**：整个进程一个 `asyncio.run`；REPL 输入由 `_LineReader` 用 daemon 线程 + future 读取，运行中的读取可复用于 steering / cancel；MCP 子进程与子 Agent 共享同一 loop，`CodingSession.aclose()` 统一关闭
 
 ## 关键取舍
 
@@ -62,9 +62,17 @@ Agent 层事件：`AssistantMessageDone`、`ToolStarted`、`ToolFinished`、`Tur
 
 原因：Provider 只表达“模型吐了什么”，而“工具开始/结束、轮次结束、停止原因”是循环的概念。两层分开后，换 Provider 不影响前端。工具调用参数在 Provider 内按 `index` 累积，结束时一次性产出完整 `ToolCallReady`。
 
-### 3. 工具事件转发
+### 3. 工具事件转发与并行调度
 
-`agent` / MCP 这类“工具内部还会产出 Agent 事件”的工具需要把子事件实时送给渲染器。`ToolContext` 增加可选 `emit` 回调，内核 `_execute_tool` 改成异步生成器：工具在独立 task 里运行，事件写入 `asyncio.Queue`，循环在等待工具完成或取消的同时持续 drain 队列并 yield 事件，最后只 yield 唯一 `ToolResultMessage`。取消与异常语义保持不变。
+`agent` / MCP 这类“工具内部还会产出 Agent 事件”的工具需要把子事件实时送给渲染器。`ToolContext` 增加可选 `emit` 回调，内核 `_execute_tools` 用一个共享的 `asyncio.Queue` 收集所有工具内部事件，在等待工具任务完成或取消的同时持续 drain 队列并 yield 事件。
+
+调度拆成三步：
+
+1. **串行准备**：按 `tool_calls` 原始顺序遍历，逐条 `yield ToolStarted` 并 `await before_tool_call`（审批弹窗不会并发）；未知工具、审批拒绝、取消前已跳过的调用直接在原位置生成 `ToolResultMessage`
+2. **并发执行**：`parallel_tool_calls=True` 时为每个可运行调用创建共享 `queue` 的 `_run_tool` task；`False` 时逐个 await 同一个 `_run_tool`。`_run_tool` 用 `asyncio.wait({tool_task, cancel_wait}, FIRST_COMPLETED)` 竞速，异常转成 `Tool error: ...`，取消先到则 cancel 工具任务并返回 `Cancelled by user.`
+3. **有序回填**：所有工具结束后按原始调用顺序 `yield ToolResultMessage`，循环据此按序 `record` 并产出 `ToolFinished`，消息历史与事件顺序稳定；工具内部事件仍实时交错转发
+
+取消语义：未开始（含取消后标记跳过）的调用得到 `Cancelled before execution.`，已启动的得到 `Cancelled by user.`，`repair_tool_history` 校验历史始终合法。
 
 ### 4. 取消用“取消令牌 + 竞速”
 
@@ -94,7 +102,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 `build_system_prompt` 确定性拼装：base → Workspace/Platform → 工具约定 → AGENTS.md → Available skills → extra，空段落跳过。
 
-用户级资源（`~/.mini-agent/AGENTS.md`、`skills/`、`prompts/`、`mcp.json`）始终加载；项目级资源（`<workspace>/AGENTS.md`、`skills/`、`prompts/`、`.mcp.json`）只有工作区在 `trust.json` 中才加载。交互式启动发现项目资源且未信任时询问一次；非交互默认忽略并提示。trust 只是读取提示词/配置的授权，不是沙箱。
+用户级资源（`~/.mini-agent/AGENTS.md`、`skills/`、`prompts/`、`mcp.json`、`config.toml`）始终加载；项目级资源（`<workspace>/AGENTS.md`、`skills/`、`prompts/`、`.mcp.json`）只有工作区在 `trust.json` 中才加载。交互式启动发现项目资源且未信任时询问一次；非交互默认忽略并提示。trust 只是读取提示词/配置的授权，不是沙箱。
 
 ### 9. 子 Agent 隔离与授权边界
 
@@ -109,16 +117,37 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 不引入官方 SDK，用标准库 `asyncio.create_subprocess_exec` + 行分隔 JSON-RPC 2.0 实现最小可用子集：`initialize` → `notifications/initialized` → `tools/list` → `tools/call`。客户端用递增 id 与 `pending` future 关联响应，忽略无 id 通知；超时、进程退出、协议错误都转成 `McpError`。工具命名为 `mcp__<server>__<tool>`，渲染器缩短为 `mcp:server:tool`。单个 Server 启动失败只记录 warning 并跳过；关闭统一 `terminate` → 超时 `kill`（Windows 兼容）。
 
+配置来源统一为三处合并（同名后者覆盖）：`~/.mini-agent/mcp.json` → `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]` → 信任后的 `<workspace>/.mcp.json`。`McpServerConfig.timeout_seconds` 默认 30 秒，`McpClient` 用它作为单次 JSON-RPC 请求超时。
+
 ### 11. 评测设计
 
 - 任务用 TOML 描述：`[task]`（id/prompt/max_turns）、`[files]`（seed 文件）、`[[checks]]`（`file_exists` / `file_contains` / `file_not_contains` / `command_succeeds`）
 - `run_task` 为每个任务创建独立临时工作区，写 seed 文件，用 `AgentHarness` + 默认编码工具 + `auto` 审批运行，统计 turns、usage、耗时、stop_reason，再执行检查项
 - `command_succeeds` 把开头的 `python` 替换为当前解释器（`sys.executable`），避免评测环境找不到 venv 的 python
+- 内置任务 7 个：修 off-by-one、创建配置、跨文件改名、修测试、跨文件新增函数、grep/glob 搜索报告、边界条件修复
 - 报告：rich 表格 + 汇总行；`--json` 输出稳定结构；退出码 0/1/2
+- 基线对比：`--save PATH` 直接写入 `results_to_json` 数组；`load_results` 可逆还原 `EvalResult`（含 `Usage` 与 `CheckResult`），损坏 JSON / 缺字段抛 `ValueError`；`--compare PATH` 输出 `{task_id, change, baseline, current}` 数组（`change ∈ improved / regressed / same / new / missing`，baseline 独有任务追加 `missing`），表格列 `task / baseline / current / Δturns / Δtokens / Δtime / change` 并带汇总行
 
 ### 12. 零新依赖与手写序列化
 
 运行时依赖只有 `httpx` + `rich`。`tomllib`、`asyncio`、`json`、`difflib`、`re` 均来自标准库。消息与会话 entry 用普通 dataclass + 手写 `to_dict/from_dict`，配合 `mypy --strict` 保证字段类型。
+
+### 13. 并行工具调用调度
+
+同一轮多个 `tool_call` 的审批与执行分离：审批按原始顺序串行 `await`，全部结束后再启动工具任务，避免交互弹窗并发和“边审批边执行”；工具任务共享一个事件队列，`asyncio.wait` 同时等待任务与队列事件，保证工具内部事件（子 Agent）实时转发；最终 `ToolResultMessage` 按原始调用顺序产出，消息历史与 `ToolFinished` 顺序稳定。`Settings.parallel_tool_calls` / `AgentHarnessConfig.parallel_tool_calls` / `run_agent_loop(parallel_tool_calls=...)` 三层透传，CLI 用 `--no-parallel-tools` 或 `MINI_PARALLEL_TOOLS` 关闭。
+
+### 14. REPL 运行期 steering 与 `/cancel`
+
+- `_stdin_is_interactive()` 封装 `sys.stdin.isatty()`，测试可注入；非 TTY 时 `steering=False`，不启动并发 stdin 读取，保证 CI / 管道 / pytest 行为确定
+- `_LineReader` 用 daemon 线程执行 `input(prompt)`，通过 `loop.call_soon_threadsafe` 完成 future；同一时刻最多一个未完成读取，运行中启动的读取在运行结束后自然成为下一次 REPL 输入
+- `_run_prompt_interactive` 同时等待事件流与输入行：普通非空行调用 `harness.steer(line)` 并提示 `steer queued`；`/cancel` 调用 `harness.cancel()` 并提示 `cancelling`；EOF 停止监听但不打断当前运行；退出时 `aclose` 流并修复历史
+- `follow_up` 仍作为 API 级能力保留在 `AgentHarness`（运行结束后自然追加），未绑定终端按键
+
+### 15. config.toml 配置体系
+
+- `config_file.py` 负责读取与校验 `$MINI_HOME/config.toml`：未知顶层 key、TOML 语法错误、类型错误、数值范围、`approval` 枚举、`mcp_servers.<name>` 的 `command` / `args` / `env` / `timeout_seconds` 都在加载时抛出 `ConfigError`（`config.py` 重导出）
+- `load_settings` 解析顺序统一为：显式参数（CLI）> 环境变量 > `config.toml` > 内置默认；`compaction_enabled` / `agents_md_enabled` 改为 `bool | None`，CLI 仅在显式指定 `--no-*` 时传 `False`，否则让配置文件生效
+- 测试通过 `tests/conftest.py` 的 autouse fixture 设置临时 `MINI_HOME`，避免本机 `~/.mini-agent` 的 `config.toml` / `mcp.json` / 会话 / 信任污染用例
 
 ## 错误处理约定
 
@@ -129,7 +158,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 ## 后续可以怎么演进
 
-1. **交互增强**：更完整的 steering / follow_up 终端输入（内核与 Harness 已支持队列，REPL 受单输入源限制）
-2. **并行工具调用**：同一轮多个 tool_call 无依赖时并发执行，注意取消与结果顺序
-3. **评测扩展**：对比模型 / 提示词 / 压缩策略的批量结果导出
-4. **MCP 扩展**：resources / prompts 能力与更细的超时控制
+1. **交互增强**：更完整的 follow_up 终端交互（API 已有队列）、多行输入与历史编辑
+2. **评测扩展**：批量对比不同模型 / 提示词 / 压缩策略，并沉淀真实模型基线
+3. **MCP 扩展**：resources / prompts 能力、按 Server 的并发与重试策略
+4. **配置增强**：项目级配置、配置热重载与 `mini config` 校验命令
