@@ -11,13 +11,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-        python-version: ["3.12", "3.13"]
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
-          python-version: ${{ matrix.python-version }}
       - name: Install dependencies
         run: uv sync --locked
       - name: Check version consistency
@@ -55,6 +53,25 @@ jobs:
         run: |
           wheel=$(find dist -maxdepth 1 -name 'mini_agent-*.whl' | head -n 1)
           uv run --isolated --no-project --with "$wheel" mini --version
+
+  test-py313:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          python-version: "3.13"
+      - name: Install dependencies
+        run: uv sync --locked --python 3.13
+      - name: Lint
+        run: uv run ruff check .
+      - name: Format check
+        run: uv run ruff format --check .
+      - name: Type check
+        run: uv run mypy
+      - name: Tests
+        run: uv run pytest -q
 
   workflow-lint:
     runs-on: ubuntu-latest

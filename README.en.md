@@ -14,7 +14,7 @@ English | [简体中文](README.md)
 | Verifiable numbers | Evidence |
 | --- | --- |
 | **387 tests passing, 93.8% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
-| **3 OS × 2 Python versions** (3.12 / 3.13) matrix all green | `.github/workflows/ci.yml` |
+| **Three-OS CI green**: Ubuntu / Windows / macOS × Python 3.12, plus Ubuntu × Python 3.13 | `.github/workflows/ci.yml` |
 | **13 real-model eval tasks**: deepseek-chat scored **12/13** (63 turns, 103k tokens, 58.6s) | [`docs/eval-baseline-deepseek-chat.json`](docs/eval-baseline-deepseek-chat.json) |
 | **Three packages, one-way dependencies**: `mini_coding → mini_ai → mini_agent`, zero-dependency kernel guarded by AST tests | `tests/test_architecture.py` |
 | **Security boundaries under regression test**: path traversal / symlink escape / command policy / audit redaction | `tests/test_path_safety.py` etc. |
@@ -59,7 +59,7 @@ The project is split into three packages with one-way dependencies guarded by te
 - **MCP stdio client**: standard-library `asyncio` subprocess + newline-delimited JSON-RPC 2.0; handshake, `tools/list`, `tools/call`; per-server failure isolation; config parse warnings; stderr tail in error messages
 - **Evals**: 13 built-in TOML tasks (10 core + 3 harder multi-file tasks); `mini eval` prints a rich table or `--json`, supports `--save` baselines and `--compare` (table / JSON); meta-tests keep the suite honest (seeds must fail, reference solutions must pass offline via `FakeProvider`); a `deepseek-chat` baseline (12/13) is included
 - **Testability**: 387 tests with no network access; provider tests use httpx `MockTransport`, loop tests use `FakeProvider`, `tests/test_e2e.py` launches the real CLI in a subprocess against a local mock SSE server, and `tests/test_path_safety.py` pins symlink escape boundaries; coverage gate 90%, strict mypy over `src` and `tests`
-- **Engineering governance**: `Makefile` (`make gate`), pre-commit, GitHub Actions CI (Ubuntu / Windows / macOS × Python 3.12 / 3.13 + version consistency + wheel smoke + actionlint), Security workflow (bandit / pip-audit / gitleaks), CODE_OF_CONDUCT / CODEOWNERS, bilingual docs
+- **Engineering governance**: `Makefile` (`make gate`), pre-commit, GitHub Actions CI (Ubuntu / Windows / macOS × Python 3.12 + Ubuntu × Python 3.13 + version consistency + wheel smoke + actionlint), Security workflow (bandit / pip-audit / gitleaks), CODE_OF_CONDUCT / CODEOWNERS, bilingual docs
 
 </details>
 
@@ -508,7 +508,7 @@ uv build
 make gate
 ```
 
-Tests never access the network: provider tests build SSE via httpx `MockTransport`, loop and sub-agent tests use `FakeProvider`, MCP tests spawn a local temporary Python script as a server, `tests/test_e2e.py` launches the real CLI subprocess against a local mock SSE server, `tests/test_path_safety.py` pins symlink escape boundaries, and `tests/test_eval_quality.py` guards the eval suite itself. `mypy` is strict over `src` and `tests`, and the coverage gate is 90%. CI runs on Ubuntu / Windows / macOS × Python 3.12 / 3.13; 3.13 was also verified locally (387 passed, 9 skipped).
+Tests never access the network: provider tests build SSE via httpx `MockTransport`, loop and sub-agent tests use `FakeProvider`, MCP tests spawn a local temporary Python script as a server, `tests/test_e2e.py` launches the real CLI subprocess against a local mock SSE server, `tests/test_path_safety.py` pins symlink escape boundaries, and `tests/test_eval_quality.py` guards the eval suite itself. `mypy` is strict over `src` and `tests`, and the coverage gate is 90%. CI runs on Ubuntu / Windows / macOS × Python 3.12 plus Ubuntu × Python 3.13; 3.13 was also verified locally (387 passed, 9 skipped).
 
 Optional pre-commit hooks (ruff/mypy on commit, pytest before push):
 
@@ -631,7 +631,7 @@ mini-agent/
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   ├── dependabot.yml         # weekly uv and github-actions updates
 │   └── workflows/
-│       ├── ci.yml             # Ubuntu / Windows / macOS × Python 3.12 / 3.13: version check / lint / format / mypy / pytest + coverage / build / wheel smoke / actionlint
+│       ├── ci.yml             # Ubuntu / Windows / macOS × Python 3.12 + Ubuntu × Python 3.13: version check / lint / format / mypy / pytest + coverage / build / wheel smoke / actionlint
 │       ├── security.yml       # bandit / pip-audit / gitleaks (push, PR, weekly, manual)
 │       └── publish.yml        # release: verify tag + pyproject + __version__, publish to PyPI
 ├── .pre-commit-config.yaml

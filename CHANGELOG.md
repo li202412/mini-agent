@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/test_eval_quality.py`: meta-tests that every bundled task fails at least one check on its seed workspace and that each new hard task is solved end-to-end by a scripted `FakeProvider` reference solution (offline).
 - `tests/test_path_safety.py`: symlink escape regression tests for `read` / `write` / `edit` / `glob` / `grep` plus a platform-independent containment test for `_iter_files`.
 - `scripts/render_demo.py` and `docs/demo.svg`: reproducible terminal demo driven by the real CLI against a local mock model (no network).
-- CI matrix now covers Python 3.12 and 3.13 on Ubuntu, Windows, and macOS (verified locally: 387 passed, 9 skipped on 3.13).
+- CI adds a Python 3.13 job on Ubuntu (`test-py313`) alongside the existing Ubuntu / Windows / macOS × 3.12 matrix, keeping required check names stable (verified locally on 3.13: 387 passed, 9 skipped).
 
 ### Fixed
 

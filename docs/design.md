@@ -231,7 +231,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
   - 参数化元测试：13 个内置任务在种子工作区上都必须至少有一个检查项失败，防止平凡任务虚高通过率
   - 3 个跨文件难题（TTL 边界根因、CLI 新增 flag、解除循环导入）只做行为级检查（测试套件 + CLI 实际输出/退出码），不绑定实现文本；各配一份 `FakeProvider` 脚本化参考解，离线跑通完整循环
   - 真实模型基线重跑：`deepseek-chat` 12/13，唯一失败 `fix-boundary-case` 是「检查全过但 8 轮 max_turns 耗尽」，如实保留在 README 与基线 JSON 中，说明评测同时度量「做对」与「及时收尾」
-- **Python 3.13**：CI 矩阵扩为 3 OS × 3.12 / 3.13；本地用 uv 隔离环境验证 3.13 下 387 passed, 9 skipped
+- **Python 3.13**：新增 Ubuntu × 3.13 的 `test-py313` job（原 3 OS × 3.12 的 `test (os)` 名称保持不变，兼容仓库 ruleset 的必需检查）；本地用 uv 隔离环境验证 3.13 下 387 passed, 9 skipped
 - **可复现演示**：`scripts/render_demo.py` 启动本地 mock SSE 模型并运行真实 CLI 子进程，把转录文本渲染为 `docs/demo.svg`，不依赖网络与 API Key
 
 ## 错误处理约定
@@ -252,7 +252,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - token 估算按字符近似，不引入精确 tokenizer，也没有成本/预算统计
 - 流中断不续传；请求失败按重试策略整体重发
 - shell 补全、Windows `readline` 上下键历史未提供（保持运行时依赖仅 `httpx` + `rich`）
-- CI 覆盖 Python 3.12 / 3.13（三平台）；3.14 暂未纳入门禁
+- CI 覆盖 Ubuntu / Windows / macOS × Python 3.12 与 Ubuntu × Python 3.13；3.14 暂未纳入门禁
 
 ## 后续可以怎么演进
 
