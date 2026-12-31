@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.10.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.10.1 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 核心决策速查（讲解顺序）
 
@@ -14,7 +14,8 @@
 | 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
 | 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`docs/ablation-parallel-deepseek.json`、`tests/test_ablation.py` |
 | 11 | 最后一轮收尾 | 最后一轮隐藏工具+收尾提示，把「改对了但收不了尾」变成正常完成；预算压力下 6/16 vs 4/16 | 关键取舍 27 | `docs/specs/0001-final-turn-wrap-up.md`、`docs/ablation-wrapup-stress-deepseek.json`、`tests/test_loop.py` |
-| 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 17 个任务中的长会话压缩任务；默认阈值下 3.3 次压缩/run，tokens 1/5.6、成本 1/5.1 | 关键取舍 28 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
+| 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 长会话任务；修复后 5/5 通过（0.10.0 为 2/3），但 4000 窗口下 16.2 次压缩/run、耗时 ×2.4 | 关键取舍 28、29 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/specs/0003-preserve-request-across-compaction.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
+| 13 | 压缩不丢任务约束 | 摘要请求改单条转写消息、压缩消息固定请求原文 + 继续执行指令；5/5 通过，成本 −22%/tokens −39%（代价：小窗压缩 16 次/run） | 关键取舍 29 | `docs/specs/0003-preserve-request-across-compaction.md`、`tests/test_compaction.py` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -292,6 +293,13 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **实测（deepseek-chat，各 3 次重复，`docs/ablation-long-session-deepseek.json`）**：`baseline` 2/3、平均 3.3 次压缩、28,307 tokens、10.7s、$0.0260；`no-compaction` 3/3、0 次压缩、157,459 tokens、14.9s、$0.1314 → tokens 约 1/5.6、成本约 1/5.1
 - **暴露的真实问题**：baseline 一次把整行日志而非 id 写入 `out_2.txt`；17 任务全量单次 16/17，`long-session-compaction` 发生 1 次压缩后 6 轮提前收尾（`out_3.txt` 缺失）。根因是 `compact_history` 用摘要替换了包含原始用户请求的旧消息，摘要提示未强制保留精确任务约束 → 记录为下一步（保留当前用户请求关键约束 / 改进摘要提示，再用更长任务复测），不通过放宽检查来掩盖
 
+### 29. 压缩保留当前用户请求 / 转写式摘要（0.10.1）
+
+- **复测暴露的三个根因**（2027-01-01，deepseek-chat）：未修复代码在长会话任务上 0/8 通过；① `_summarize` 原样重放 `messages[:split]`（含 tool_calls），模型把摘要请求当对话延续，输出 `out_1.txt written. Now reading part_2.txt.` + `<｜｜DSML｜｜ calls>` 工具调用标记文本污染摘要；② 压缩把原始用户请求替换成摘要，精确约束丢失；③ 压缩后的历史以摘要 user 消息开头，模型写完一个短工具结果就当作最终答复（`Next: part_3.txt.` 却不调用工具）。只固定请求原文（0/3）或把请求放摘要前（0/3）都不能解决
+- **方案**：`render_transcript` 把旧消息渲染成 `## User` / `## Assistant`（含 `[tool call: name(args)]`）/ `## Tool result (name)` 纯文本，`summary_request` 作为**单条 user 消息**发给摘要器（`tools=[]`）；`summary_message(summary, preserved_request)` 在摘要后追加 `[Current user request — preserved verbatim]` 原文与 `CONTINUATION_NOTICE`（继续执行直到全部要求完成、不要在还有工作时停下来汇报进度）；`pinned_request(older)` 倒序取最新真实用户消息，只有摘要时沿用上次固定的请求；`compaction` 条目 payload 增加可选 `preserved_request`，重放兼容旧条目
+- **实测（`docs/ablation-long-session-deepseek.json`，baseline ×5 vs no-compaction ×3）**：baseline **5/5**、19.2 轮、16.2 次压缩、98,851 tokens、36.9s、$0.0352/run；no-compaction 3/3、19.0 轮、162,674 tokens、15.6s、$0.0453/run。17 任务全量 **17/17**、236,162 tokens、116.12s、$0.0788（其中长会话 18 轮、94,556 tokens、35.60s、$0.0340）
+- **如实记录的代价**：通过率修复以严格遵守「一轮一个 part」为代价（19 轮 vs 0.10.0 的 8.3 轮）；`context_limit=4000` 下系统+工具约 1.1k、一个 5KB part 约 1.1k，压缩几乎每轮触发（16.2 次/run），每次摘要都是独立 LLM 请求 → 耗时 ×2.4，成本优势从 0.10.0 的 1/5.1 缩小到 1/1.29（/run）。下一步：滞回、避免反复摘要仅有摘要的前缀、或在 8k 窗口复测
+
 ## 错误处理约定
 
 - 工具业务错误（文件不存在、替换不唯一、命令非零退出、超时、MCP 错误）作为 `AgentToolResult(is_error=True)` 回传给模型
@@ -305,7 +313,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
 - 会话加密、全文搜索与导出尚未提供；计时是请求墙钟时间（TTFT 为流内首个输出到达），不含前端渲染耗时
-- mid-loop 压缩已通过内核 `before_turn` 钩子支持；长会话任务（`context_limit=4000`，默认阈值 0.8）实测每次运行触发约 3.3 次压缩，tokens/成本降到约 1/5.6 和 1/5.1，但当前摘要可能丢失任务细节，长会话任务通过率 2/3，全量单次也出现过压缩后提前收尾（`out_3.txt` 缺失）→ 下一步在摘要/压缩历史中保留当前用户请求的关键约束。并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
+- mid-loop 压缩已通过内核 `before_turn` 钩子支持；0.10.1 固定保留当前用户请求原文并把摘要请求改成单条转写消息后，长会话任务通过率从 2/3 升到 5/5，tokens −39%、每 run 成本 −22%，但 `context_limit=4000` 的小窗口使压缩约每轮触发（16.2 次/run），耗时 2.4× → 下一步做滞回/避免反复摘要仅有摘要的前缀/在 8k 窗口复测。并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
 - 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
 - token 估算按字符近似（有 Provider usage 锚点时只用于增量），不引入精确 tokenizer；成本按 `[pricing]` 参考单价估算而非账单级精确值

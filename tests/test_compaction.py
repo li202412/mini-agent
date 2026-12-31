@@ -22,7 +22,13 @@ from mini_agent.messages import (
 )
 from mini_agent.provider_events import ProviderDone, ProviderEvent, TextDelta, ToolCallReady
 from mini_agent.session import JsonlSessionStorage
-from mini_agent.session.memory import SUMMARY_HEADER
+from mini_agent.session.memory import (
+    CONTINUATION_NOTICE,
+    PRESERVED_REQUEST_HEADER,
+    SUMMARY_HEADER,
+    preserved_request_from,
+    summary_message,
+)
 from mini_agent.tools import ToolRegistry
 from mini_agent.usage import Usage
 from mini_ai.errors import ProviderError
@@ -36,8 +42,10 @@ from mini_coding.context_window import (
     estimate_history_tokens,
     estimate_tokens,
     needs_compaction,
+    render_transcript,
     safe_split_index,
     summarize_messages,
+    summary_request,
 )
 from mini_coding.session import CodingSession
 
@@ -51,6 +59,13 @@ def _storage_with(tmp_path: Path, messages: list[Message]) -> JsonlSessionStorag
     for message in messages:
         storage.append_message(message)
     return storage
+
+
+def _expected_compaction_content(summary: str, request: str | None = None) -> str:
+    content = f"{SUMMARY_HEADER}{summary}"
+    if request:
+        content += f"\n\n{PRESERVED_REQUEST_HEADER}{request}"
+    return f"{content}\n\n{CONTINUATION_NOTICE}"
 
 
 def test_estimate_tokens_handles_ascii_and_cjk() -> None:
@@ -112,13 +127,18 @@ async def test_compact_history_summarizes_older_messages(tmp_path: Path) -> None
     assert len(result.messages) == 2
     first = result.messages[0]
     assert isinstance(first, UserMessage)
-    assert first.content == f"{SUMMARY_HEADER}summary text"
+    assert result.summary == "summary text"
+    assert result.preserved_request == "c" * 400
+    assert first.content == _expected_compaction_content("summary text", "c" * 400)
     assert result.messages[1] == AssistantMessage(content="d" * 400)
 
     request = provider.requests[0]
     assert request.system_prompt == SUMMARY_SYSTEM_PROMPT
     assert request.tools == []
-    assert request.messages == history[:3]
+    assert len(request.messages) == 1
+    summary_prompt = request.messages[0]
+    assert isinstance(summary_prompt, UserMessage)
+    assert render_transcript(history[:3]) in summary_prompt.content
 
 
 async def test_compact_history_keeps_newest_even_when_it_exceeds_budget(tmp_path: Path) -> None:
@@ -139,7 +159,9 @@ async def test_compact_history_keeps_newest_even_when_it_exceeds_budget(tmp_path
     assert result.removed == 1
     assert result.kept_count == 1
     assert result.messages[1] == AssistantMessage(content="b" * 4000)
-    assert provider.requests[0].messages == history[:1]
+    request_prompt = provider.requests[0].messages[0]
+    assert isinstance(request_prompt, UserMessage)
+    assert "a" * 400 in request_prompt.content
 
 
 async def test_compact_history_returns_none_when_nothing_to_compact(tmp_path: Path) -> None:
@@ -194,8 +216,9 @@ async def test_prompt_auto_compacts_before_request(tmp_path: Path) -> None:
     storage = _storage_with(
         tmp_path,
         [
-            UserMessage(content="a" * 1000),
+            UserMessage(content="a" * 200),
             AssistantMessage(content="b" * 1000),
+            AssistantMessage(content="c" * 1000),
         ],
     )
     settings = _settings(tmp_path, context_limit=200, compact_keep_tokens=20)
@@ -205,7 +228,7 @@ async def test_prompt_auto_compacts_before_request(tmp_path: Path) -> None:
 
     assert any(isinstance(event, CompactionStarted) for event in events)
     finished = next(event for event in events if isinstance(event, CompactionFinished))
-    assert finished.removed == 1
+    assert finished.removed == 2
     assert finished.tokens_after < finished.tokens_before
     assert isinstance(events[-1], AgentFinished)
     assert events[-1].stop_reason == "completed"
@@ -213,7 +236,7 @@ async def test_prompt_auto_compacts_before_request(tmp_path: Path) -> None:
     assert provider.requests[0].system_prompt == SUMMARY_SYSTEM_PROMPT
     sent = provider.requests[1].messages
     assert isinstance(sent[0], UserMessage)
-    assert sent[0].content == f"{SUMMARY_HEADER}summary"
+    assert sent[0].content == _expected_compaction_content("summary", "a" * 200)
     history = session.harness.messages
     assert history[0] == sent[0]
     assert history[-1] == AssistantMessage(content="done")
@@ -355,6 +378,7 @@ async def test_prompt_compacts_between_tool_turns(tmp_path: Path) -> None:
     assert len(provider.requests[2].messages) == 3
     assert isinstance(provider.requests[2].messages[0], UserMessage)
     assert provider.requests[2].messages[0].content.startswith(SUMMARY_HEADER)
+    assert preserved_request_from(provider.requests[2].messages[0]) == "hi"
 
     turns = [event for event in events if hasattr(event, "usage")]
     assert turns[-1].usage == Usage(input_tokens=300, output_tokens=30)
@@ -481,3 +505,231 @@ async def test_compact_history_keeps_parallel_results_with_their_call(tmp_path: 
         message.tool_call_id for message in following if isinstance(message, ToolResultMessage)
     ]
     assert tool_call_ids == ["c1", "c2"]
+
+
+async def test_compact_history_pins_current_user_request(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("summary text"), ProviderDone()]])
+    request = "Process part_1..part_8 in order and verify all eight out_N.txt files exist."
+    history: list[Message] = [
+        UserMessage(content=request),
+        AssistantMessage(content="b" * 400),
+        AssistantMessage(content="d" * 400),
+    ]
+
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=1),
+        cancel=CancelToken(),
+    )
+
+    assert result is not None
+    assert result.removed == 2
+    assert result.summary == "summary text"
+    assert result.preserved_request == request
+    first = result.messages[0]
+    assert isinstance(first, UserMessage)
+    assert first.content == _expected_compaction_content("summary text", request)
+    assert first.content.count(request) == 1
+    assert preserved_request_from(first) == request
+    assert result.messages[1] == AssistantMessage(content="d" * 400)
+    summary_prompt = provider.requests[0].messages[0]
+    assert isinstance(summary_prompt, UserMessage)
+    assert render_transcript(history[:2]) in summary_prompt.content
+
+
+async def test_compact_history_pins_latest_user_request(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("summary"), ProviderDone()]])
+    history: list[Message] = [
+        UserMessage(content="first request"),
+        AssistantMessage(content="a" * 400),
+        UserMessage(content="second request"),
+        AssistantMessage(content="b" * 400),
+        AssistantMessage(content="c" * 400),
+    ]
+
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=1),
+        cancel=CancelToken(),
+    )
+
+    assert result is not None
+    assert result.preserved_request == "second request"
+    first = result.messages[0]
+    assert isinstance(first, UserMessage)
+    assert first.content == _expected_compaction_content("summary", "second request")
+    assert "first request" not in first.content
+    assert preserved_request_from(first) == "second request"
+
+
+async def test_repeated_compaction_keeps_pinned_request(tmp_path: Path) -> None:
+    request = "Process parts in order and verify all outputs."
+    first_provider = FakeProvider(script=[[TextDelta("summary one"), ProviderDone()]])
+    first = await compact_history(
+        [
+            UserMessage(content=request),
+            AssistantMessage(content="a" * 400),
+            AssistantMessage(content="b" * 400),
+        ],
+        provider=first_provider,
+        settings=_settings(tmp_path, compact_keep_tokens=1),
+        cancel=CancelToken(),
+    )
+    assert first is not None
+    assert first.preserved_request == request
+
+    second_provider = FakeProvider(script=[[TextDelta("summary two"), ProviderDone()]])
+    second = await compact_history(
+        [
+            first.messages[0],
+            AssistantMessage(content="c" * 400),
+            AssistantMessage(content="d" * 400),
+        ],
+        provider=second_provider,
+        settings=_settings(tmp_path, compact_keep_tokens=1),
+        cancel=CancelToken(),
+    )
+
+    assert second is not None
+    assert second.preserved_request == request
+    first_message = second.messages[0]
+    assert isinstance(first_message, UserMessage)
+    assert first_message.content == _expected_compaction_content("summary two", request)
+    second_older = [first.messages[0], AssistantMessage(content="c" * 400)]
+    second_prompt = second_provider.requests[0].messages[0]
+    assert isinstance(second_prompt, UserMessage)
+    assert render_transcript(second_older) in second_prompt.content
+
+
+async def test_compact_history_without_user_message_keeps_legacy_shape(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("summary text"), ProviderDone()]])
+    history: list[Message] = [
+        AssistantMessage(content="a" * 400),
+        AssistantMessage(content="b" * 400),
+    ]
+
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=1),
+        cancel=CancelToken(),
+    )
+
+    assert result is not None
+    assert result.preserved_request is None
+    first = result.messages[0]
+    assert isinstance(first, UserMessage)
+    assert first.content == _expected_compaction_content("summary text")
+
+
+def test_summary_message_and_preserved_request_helpers() -> None:
+    plain = summary_message("points")
+    assert plain.content == _expected_compaction_content("points")
+    assert preserved_request_from(plain) is None
+
+    pinned = summary_message("points", "  exact request  ")
+    assert pinned.content == _expected_compaction_content("points", "exact request")
+    assert preserved_request_from(pinned) == "exact request"
+
+    assert summary_message("points", "   ").content == _expected_compaction_content("points")
+    assert preserved_request_from(UserMessage(content="plain")) is None
+    assert preserved_request_from(AssistantMessage(content="x")) is None
+
+
+async def test_compaction_entry_roundtrips_preserved_request(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("summary"), ProviderDone()]])
+    request = "keep every exact constraint"
+    history: list[Message] = [
+        UserMessage(content=request),
+        AssistantMessage(content="a" * 400),
+        AssistantMessage(content="b" * 400),
+    ]
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=1),
+        cancel=CancelToken(),
+    )
+    assert result is not None
+
+    storage = _storage_with(tmp_path, history)
+    storage.append_compaction(result)
+    reloaded = JsonlSessionStorage.load(storage.path)
+
+    messages = reloaded.messages()
+    assert messages[0] == result.messages[0]
+    assert isinstance(messages[0], UserMessage)
+    assert preserved_request_from(messages[0]) == request
+    entry = next(entry for entry in reloaded.entries if entry.kind == "compaction")
+    assert entry.payload["preserved_request"] == request
+
+
+def test_legacy_compaction_entry_without_preserved_request_replays(tmp_path: Path) -> None:
+    storage = JsonlSessionStorage.create(tmp_path / "chat.jsonl", metadata={})
+    storage.append_message(UserMessage(content="old request"))
+    storage.append_entry("compaction", summary="old summary", kept_count=0)
+    reloaded = JsonlSessionStorage.load(storage.path)
+
+    messages = reloaded.messages()
+    assert len(messages) == 1
+    assert isinstance(messages[0], UserMessage)
+    assert messages[0].content == _expected_compaction_content("old summary")
+
+
+def test_render_transcript_formats_tool_turns() -> None:
+    messages: list[Message] = [
+        UserMessage(content="fix it"),
+        AssistantMessage(
+            content="reading",
+            tool_calls=[ToolCall(id="c1", name="read", arguments={"path": "a.py"})],
+        ),
+        ToolResultMessage(tool_call_id="c1", name="read", content="boom", is_error=True),
+    ]
+
+    transcript = render_transcript(messages)
+
+    assert "## User\nfix it" in transcript
+    assert '## Assistant\nreading\n[tool call: read({"path": "a.py"})]' in transcript
+    assert "## Tool result (read) [error]\nboom" in transcript
+    request = summary_request(messages)
+    assert len(request) == 1
+    assert isinstance(request[0], UserMessage)
+    assert transcript in request[0].content
+
+
+async def test_summary_request_does_not_replay_raw_tool_turns(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("summary"), ProviderDone()]])
+    history: list[Message] = [
+        UserMessage(content="do the task"),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="read", arguments={"path": "a.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c1", name="read", content="file body"),
+        AssistantMessage(content="more"),
+    ]
+
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=1),
+        cancel=CancelToken(),
+    )
+
+    assert result is not None
+    request = provider.requests[0]
+    assert request.system_prompt == SUMMARY_SYSTEM_PROMPT
+    assert request.tools == []
+    assert len(request.messages) == 1
+    only = request.messages[0]
+    assert isinstance(only, UserMessage)
+    assert 'tool call: read({"path": "a.txt"})' in only.content
+    assert "file body" in only.content
+
+
+def test_summary_message_ends_with_continuation_notice() -> None:
+    message = summary_message("points", "request")
+    assert message.content.endswith(f"\n\n{CONTINUATION_NOTICE}")
+    assert preserved_request_from(message) == "request"

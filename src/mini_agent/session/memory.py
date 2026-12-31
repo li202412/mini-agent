@@ -9,10 +9,38 @@ from mini_agent.messages import Message, UserMessage, message_from_dict
 from mini_agent.session.entries import Entry
 
 SUMMARY_HEADER = "[Summary of earlier conversation]\n"
+PRESERVED_REQUEST_HEADER = "[Current user request — preserved verbatim]\n"
+CONTINUATION_NOTICE = (
+    "Continue the current user request from where you left off. Keep calling tools until "
+    "every requirement in the request is complete; do not stop to report progress while "
+    "work remains."
+)
+_PRESERVED_REQUEST_MARKER = f"\n\n{PRESERVED_REQUEST_HEADER}"
+_CONTINUATION_SEPARATOR = f"\n\n{CONTINUATION_NOTICE}"
 
 
-def summary_message(summary: str) -> UserMessage:
-    return UserMessage(content=f"{SUMMARY_HEADER}{summary.strip()}")
+def summary_message(summary: str, preserved_request: str | None = None) -> UserMessage:
+    """Build the compaction message: summary, pinned user request, continuation notice."""
+    content = f"{SUMMARY_HEADER}{summary.strip()}"
+    request = preserved_request.strip() if preserved_request else ""
+    if request:
+        content = f"{content}{_PRESERVED_REQUEST_MARKER}{request}"
+    content = f"{content}{_CONTINUATION_SEPARATOR}"
+    return UserMessage(content=content)
+
+
+def preserved_request_from(message: Message) -> str | None:
+    """Return the verbatim request pinned in a summary message, if any."""
+    if not isinstance(message, UserMessage) or not message.content.startswith(SUMMARY_HEADER):
+        return None
+    index = message.content.find(_PRESERVED_REQUEST_MARKER)
+    if index == -1:
+        return None
+    request = message.content[index + len(_PRESERVED_REQUEST_MARKER) :]
+    separator = request.find(_CONTINUATION_SEPARATOR)
+    if separator != -1:
+        request = request[:separator]
+    return request.strip() or None
 
 
 @dataclass(slots=True)
@@ -26,8 +54,9 @@ class SessionState:
         """Apply replay rules for each entry kind.
 
         ``message`` appends its message, ``compaction`` replaces the history with
-        the summary plus the last ``kept_count`` messages, and ``label`` /
-        ``leaf`` / ``model_change`` entries do not produce messages.
+        the summary (plus any pinned user request) and the last ``kept_count``
+        messages, and ``label`` / ``leaf`` / ``model_change`` entries do not
+        produce messages.
         """
         messages: list[Message] = []
         for entry in entries:
@@ -40,7 +69,11 @@ class SessionState:
                 kept_count = entry.payload.get("kept_count", 0)
                 if not isinstance(summary, str):
                     continue
+                raw_request = entry.payload.get("preserved_request")
+                preserved = (
+                    raw_request if isinstance(raw_request, str) and raw_request.strip() else None
+                )
                 kept = kept_count if isinstance(kept_count, int) and kept_count > 0 else 0
                 recent = messages[-kept:] if kept else []
-                messages = [summary_message(summary), *recent]
+                messages = [summary_message(summary, preserved), *recent]
         return cls(messages=messages)

@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.1] - 2027-01-01
+
+### Added
+
+- Compaction now pins the current user request verbatim (`[Current user request — preserved verbatim]`) and ends with a continuation notice; `summary_message` / `preserved_request_from` / `pinned_request` in `mini_agent/session/memory.py` and `mini_coding/context_window.py`, `CompactionResult.preserved_request`, and an optional `preserved_request` field on `compaction` entries (old sessions replay unchanged). Repeated compaction carries the previously pinned request forward.
+- Summary requests are now a single rendered transcript message (`render_transcript` / `summary_request`) instead of replaying raw messages, so the summarizer can no longer continue the conversation or leak tool-call markup (e.g. DSML text) into the summary; `SUMMARY_SYSTEM_PROMPT` asks for Progress / Key facts / Remaining work sections and exact identifiers.
+- Spec `docs/specs/0003-preserve-request-across-compaction.md`; new tests for pinned requests, repeated compaction, transcript rendering, summary-request shape and JSONL round-trip (513 tests, 94.05% coverage).
+
+### Changed
+
+- Long-session eval re-run (`docs/ablation-long-session-deepseek.json`, baseline ×5 vs no-compaction ×3): baseline **5/5** (was 2/3; unpatched behaviour re-ran 0/8 on 2027-01-01) at 19.2 turns, 16.2 compactions, 98,851 tokens, 36.9s, $0.0352/run vs no-compaction 3/3, 162,674 tokens, 15.6s, $0.0453/run. Tokens drop ~1/1.65 and cost per run ~1/1.29, but the 4000-token window now compacts nearly every turn and makes the run 2.4× slower than no-compaction; the earlier 1/5.6 and 1/5.1 claims are superseded.
+- 17-task real-model baseline regenerated (`docs/eval-baseline-deepseek-chat.json`): **17/17** passed, 97 turns, 236,162 tokens, 116.12s, $0.0788 (long-session task 18 turns, 94,556 tokens, 35.60s, $0.0340; the other 16 tasks unchanged in aggregate).
+
 ## [0.10.0] - 2027-01-01
 
 ### Added

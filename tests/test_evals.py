@@ -17,6 +17,7 @@ from mini_agent.usage import Usage
 from mini_ai.errors import ProviderError
 from mini_ai.fake import FakeProvider
 from mini_coding.cli import main
+from mini_coding.context_window import SUMMARY_SYSTEM_PROMPT
 from mini_coding.evals import (
     CheckResult,
     CommandSucceeds,
@@ -1167,7 +1168,7 @@ async def test_task_session_settings_drive_compaction_and_options_override() -> 
             cancel: CancelToken,
             cache_key: str | None = None,
         ) -> AsyncIterator[ProviderEvent]:
-            if system_prompt.startswith("You summarize a coding-agent conversation"):
+            if system_prompt == SUMMARY_SYSTEM_PROMPT:
                 self.summary_calls += 1
                 yield TextDelta("summary")
                 yield ProviderDone()

@@ -16,15 +16,23 @@ from mini_agent.messages import (
 )
 from mini_agent.provider import ModelProvider
 from mini_agent.provider_events import ProviderDone, TextDelta
-from mini_agent.session.memory import summary_message
+from mini_agent.session.memory import (
+    SUMMARY_HEADER,
+    preserved_request_from,
+    summary_message,
+)
 from mini_agent.usage import Usage
 from mini_coding.config import Settings
 
 SUMMARY_SYSTEM_PROMPT = """\
-You summarize a coding-agent conversation so the agent can keep working with less context.
-Capture, in concise bullet points: the user's goals and constraints, decisions made, files \
-read or changed and the key facts about them, commands run and their outcomes, and any \
-unfinished tasks. Do not invent details and do not call tools. Output only the summary."""
+You compact a coding-agent conversation so the agent can keep working on the same task with \
+less context. The current user request is preserved verbatim next to your summary, so do not \
+restate it. Write concise bullet points under these headings:
+- Progress: completed steps, files created or changed, commands run and their outcomes
+- Key facts: exact file paths, identifiers, values, formats and constraints that must not be lost
+- Remaining work: every unfinished requirement as an explicit checklist
+Keep exact identifiers, paths, commands, numbers and formatting rules verbatim instead of \
+paraphrasing them. Do not invent details and do not call tools. Output only the summary."""
 
 
 class CompactionError(RuntimeError):
@@ -163,6 +171,47 @@ class CompactionResult:
     tokens_before: int
     tokens_after: int
     usage: Usage | None = None
+    preserved_request: str | None = None
+
+
+def render_transcript(messages: Sequence[Message]) -> str:
+    """Flatten messages into a plain-text transcript for the summarizer.
+
+    Replaying raw assistant tool calls and tool results as chat turns makes the
+    summarizer continue the conversation (or emit tool-call markup) instead of
+    summarizing it, so the summary request carries a single user message.
+    """
+    blocks: list[str] = []
+    for message in messages:
+        if isinstance(message, UserMessage):
+            blocks.append(f"## User\n{message.content}")
+        elif isinstance(message, AssistantMessage):
+            parts: list[str] = []
+            if message.content.strip():
+                parts.append(message.content.strip())
+            for call in message.tool_calls:
+                arguments = json.dumps(call.arguments, ensure_ascii=False)
+                parts.append(f"[tool call: {call.name}({arguments})]")
+            blocks.append("## Assistant\n" + "\n".join(parts))
+        elif isinstance(message, ToolResultMessage):
+            header = f"## Tool result ({message.name})"
+            if message.is_error:
+                header += " [error]"
+            blocks.append(f"{header}\n{message.content}")
+    return "\n\n".join(blocks)
+
+
+def summary_request(messages: Sequence[Message]) -> list[Message]:
+    """Build the single-message request sent to the summarizer."""
+    transcript = render_transcript(messages)
+    return [
+        UserMessage(
+            content=(
+                "Summarize this conversation transcript for the agent that will continue "
+                f"the task.\n\n<transcript>\n{transcript}\n</transcript>"
+            )
+        )
+    ]
 
 
 async def _summarize(
@@ -174,7 +223,7 @@ async def _summarize(
     parts: list[str] = []
     usage: Usage | None = None
     async for event in provider.stream(
-        list(messages),
+        summary_request(messages),
         system_prompt=SUMMARY_SYSTEM_PROMPT,
         tools=[],
         cancel=cancel,
@@ -201,6 +250,28 @@ async def summarize_messages(
     return summary
 
 
+def pinned_request(messages: Sequence[Message]) -> str | None:
+    """Latest real user request in ``messages``, else a previously pinned one.
+
+    Compaction replaces the user request along with the older history, so the
+    request is pinned verbatim next to the summary. When a later compaction has
+    no fresh user message in its prefix (repeated compaction of one long task),
+    the request pinned by the previous summary message is carried forward.
+    """
+    for message in reversed(messages):
+        if not isinstance(message, UserMessage):
+            continue
+        if message.content.startswith(SUMMARY_HEADER):
+            preserved = preserved_request_from(message)
+            if preserved is not None:
+                return preserved
+            continue
+        text = message.content.strip()
+        if text:
+            return text
+    return None
+
+
 async def compact_history(
     messages: Sequence[Message],
     *,
@@ -221,8 +292,9 @@ async def compact_history(
     older = list(messages[:split])
     recent = list(messages[split:])
     tokens_before = estimate_history_tokens(messages)
+    preserved = pinned_request(older)
     summary, usage = await _summarize(older, provider=provider, cancel=cancel)
-    compacted: list[Message] = [summary_message(summary), *recent]
+    compacted: list[Message] = [summary_message(summary, preserved), *recent]
     return CompactionResult(
         messages=compacted,
         summary=summary,
@@ -231,4 +303,5 @@ async def compact_history(
         tokens_before=tokens_before,
         tokens_after=estimate_history_tokens(compacted),
         usage=usage,
+        preserved_request=preserved,
     )

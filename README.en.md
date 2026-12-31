@@ -13,9 +13,9 @@ English | [简体中文](README.md)
 
 | Verifiable numbers | Evidence |
 | --- | --- |
-| **503 tests passing, 94.1% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
+| **513 tests passing, 94.1% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
 | **Python 3.12 and 3.13 on all 3 OS** (`test` + `test-py313` jobs) all green | `.github/workflows/ci.yml` |
-| **17 real-model eval tasks + ablations**: long-session compaction cuts tokens to 1/5.6 and cost to 1/5.1 (2/3 vs 3/3 pass); wrap-up under a 3-turn budget scores 6/16 vs 4/16; parallel tools 4.29s vs 7.89s sequential | [`docs/ablation-long-session-deepseek.json`](docs/ablation-long-session-deepseek.json) |
+| **17 real-model eval tasks + ablations**: long-session compaction now passes 5/5 (tokens −39%, cost/run −22%; a 16-compaction/run small window costs 2.4× latency); wrap-up under a 3-turn budget scores 6/16 vs 4/16; parallel tools 4.29s vs 7.89s sequential | [`docs/ablation-long-session-deepseek.json`](docs/ablation-long-session-deepseek.json) |
 | **Three packages, one-way dependencies**: `mini_coding → mini_ai → mini_agent`, zero-dependency kernel guarded by AST tests | `tests/test_architecture.py` |
 | **Security boundaries under regression test**: path traversal / symlink escape / command policy / audit redaction; optional Docker sandbox backend | `tests/test_path_safety.py`, `src/mini_coding/sandbox.py` |
 
@@ -55,13 +55,13 @@ The project is split into three packages with one-way dependencies guarded by te
 - **Anchored context accounting and overflow recovery**: the next request size is anchored to the latest successful `usage.input_tokens` and only messages after that assistant message are estimated (falling back to the full estimate when no anchor is valid); the anchor is invalidated on model change, compaction, or session switch; a provider context overflow (HTTP 400/413 with length markers) triggers one forced compaction and retry of the same history via `AgentHarness.continue_loop()`, without duplicating the user message
 - **Cost, timing and cache affinity**: every response stores `ResponseTiming(time_to_first_output_ms, total_duration_ms)` in the session JSONL; the terminal shows `ttft=/speed=/cost=`; `mini eval` tables/JSON include `cost_usd`; `[pricing."<model>"]` overrides prices and unset `context_limit` defaults to the model catalog; OpenAI-compatible requests carry `prompt_cache_key` bound to the durable session id (omitted for compaction summaries and sub-agents)
 - **CLI experience**: `--config PATH` for the main CLI and `mini eval`; `mini doctor [--config] [--cwd] [--json]` checks Python, config, API key, workspace, trust, state directory, and MCP configuration
-- **Context compaction**: token estimation triggers a threshold; older messages are summarized into one message and a `compaction` entry is appended; split points never separate a tool_call from its result; even when the newest message alone exceeds the budget, older messages are still summarized
+- **Context compaction**: token estimation triggers a threshold; older messages are rendered as a single transcript message for summarization (no raw tool_calls replay, so the model cannot continue the conversation or emit tool-call markup), and the summary message always pins the current user request verbatim plus a continuation notice; a `compaction` entry records `preserved_request`; split points never separate a tool_call from its result; the long-session task passes 5/5 after compaction
 - **Deterministic system prompt**: base → workspace/platform → tool conventions → AGENTS.md → skills index
 - **Skills / prompt templates / trust**: `SKILL.md` and Markdown templates with `$ARGUMENTS` / `$@` / `$1..$9` / `$$`; project resources (including `.mcp.json`) require trust
 - **Sub-agents**: the `agent` tool runs subtasks in an isolated context and session file (`explore` read-only / `general` full), with a depth limit and forwarded events
 - **MCP stdio client**: standard-library `asyncio` subprocess + newline-delimited JSON-RPC 2.0; handshake, `tools/list`, `tools/call`; per-server failure isolation; config parse warnings; stderr tail in error messages
 - **Evals**: 17 built-in TOML tasks (10 core + 7 harder multi-file/behaviour tasks, including a long-session mid-loop compaction task) executed through `CodingSession` (same assembly, approval and compaction path as the CLI); `mini eval` prints a rich table or `--json` (including tokens, time and `cost_usd`), supports `--save` baselines and `--compare` (table / JSON); `scripts/run_ablation.py` runs configuration variants × repeats and reports pass-rate mean/std-dev, cost and failure reasons, with built-in `no-wrap-up`, `tight-wrap-up` and `tight-no-wrap-up` variants; meta-tests keep the suite honest (seeds must fail, reference solutions must pass offline via `FakeProvider`); a 17-task baseline, ablation/parallel/wrap-up/long-session compaction results and a manual `Real-model evals` workflow are included
-- **Testability**: 503 tests with no network access; provider tests use httpx `MockTransport`, loop tests use `FakeProvider`, `tests/test_e2e.py` launches the real CLI in a subprocess against a local mock SSE server, and dedicated suites pin path boundaries, context recovery, observability, ablation math and event wire contracts; coverage gate 90%, strict mypy over `src` and `tests`
+- **Testability**: 513 tests with no network access; provider tests use httpx `MockTransport`, loop tests use `FakeProvider`, `tests/test_e2e.py` launches the real CLI in a subprocess against a local mock SSE server, and dedicated suites pin path boundaries, context recovery, observability, ablation math and event wire contracts; coverage gate 90%, strict mypy over `src` and `tests`
 - **Engineering governance**: `Makefile` (`make gate`), pre-commit, GitHub Actions CI (`test`: Ubuntu / Windows / macOS × Python 3.12; `test-py313`: all three OS on Python 3.13; plus version consistency + wheel smoke + actionlint), Security workflow (bandit / pip-audit / gitleaks), CODE_OF_CONDUCT / CODEOWNERS, bilingual docs
 
 </details>
@@ -458,38 +458,39 @@ Real-model run (`deepseek-chat`, 2027-01-01, 17 tasks, final-turn wrap-up enable
 
 | Task | Result | Turns | Tokens | Time | Cost |
 | --- | --- | --- | --- | --- | --- |
-| `add-function-and-use` | passed | 5 | 7889 | 3.80s | $0.0025 |
-| `add-upper-flag` | passed | 5 | 10017 | 4.83s | $0.0032 |
-| `break-import-cycle` | passed | 5 | 9003 | 4.95s | $0.0028 |
-| `create-config` | passed | 2 | 2710 | 1.25s | $0.0008 |
-| `create-helper-module` | passed | 2 | 3051 | 2.16s | $0.0010 |
-| `fix-boundary-case` | passed | 7 | 15563 | 9.79s | $0.0051 |
-| `fix-cache-expiry` | passed | 5 | 8948 | 5.11s | $0.0028 |
-| `fix-config-precedence` | passed | 5 | 8664 | 4.42s | $0.0028 |
-| `fix-failing-test` | passed | 7 | 13415 | 7.88s | $0.0040 |
-| `fix-import` | passed | 6 | 8088 | 4.24s | $0.0025 |
-| `fix-off-by-one` | passed | 3 | 4194 | 1.61s | $0.0013 |
-| `fix-retry-boundary` | passed | 5 | 8372 | 4.22s | $0.0025 |
-| `long-session-compaction` | failed | 6 | 17956 | 4.82s | $0.0052 |
-| `parallel-independent-checks` | passed | 3 | 4546 | 3.87s | $0.0014 |
-| `remove-unused-function` | passed | 6 | 11060 | 6.22s | $0.0035 |
-| `rename-function` | passed | 5 | 8126 | 3.88s | $0.0026 |
-| `search-and-report` | passed | 3 | 4242 | 1.83s | $0.0013 |
+| `add-function-and-use` | passed | 5 | 7862 | 3.97s | $0.0025 |
+| `add-upper-flag` | passed | 5 | 9214 | 4.76s | $0.0030 |
+| `break-import-cycle` | passed | 6 | 15064 | 8.89s | $0.0048 |
+| `create-config` | passed | 2 | 2712 | 1.17s | $0.0008 |
+| `create-helper-module` | passed | 5 | 7541 | 3.97s | $0.0023 |
+| `fix-boundary-case` | passed | 6 | 12735 | 8.37s | $0.0042 |
+| `fix-cache-expiry` | passed | 6 | 12530 | 9.63s | $0.0042 |
+| `fix-config-precedence` | passed | 6 | 11899 | 7.34s | $0.0041 |
+| `fix-failing-test` | passed | 7 | 12965 | 6.83s | $0.0040 |
+| `fix-import` | passed | 4 | 6115 | 3.13s | $0.0019 |
+| `fix-off-by-one` | passed | 4 | 5778 | 2.76s | $0.0017 |
+| `fix-retry-boundary` | passed | 5 | 8358 | 4.43s | $0.0025 |
+| `long-session-compaction` | passed | 18 | 94556 | 35.60s | $0.0340 |
+| `parallel-independent-checks` | passed | 3 | 4551 | 3.81s | $0.0014 |
+| `remove-unused-function` | passed | 5 | 8358 | 4.64s | $0.0026 |
+| `rename-function` | passed | 6 | 9945 | 4.62s | $0.0031 |
+| `search-and-report` | passed | 4 | 5979 | 2.19s | $0.0018 |
 
-16/17 passed, 145844 tokens total, 74.88s, **$0.0452**. This run failed `long-session-compaction`: after one mid-loop compaction the agent stopped early at 6 turns and `out_3.txt` was missing (the other 16 tasks all passed). See the dedicated ablation below; the previous run (16 tasks, before this task) was 16/16 at $0.0425. Single runs vary between 16/17 and 17/17.
+**17/17 passed**, 236162 tokens total, 116.12s, **$0.0788**. `long-session-compaction` took 18 turns, 94556 tokens, 35.60s, $0.0340; the other 16 tasks total 141606 tokens, 80.52s, $0.0448, in line with the 0.10.0 16-task baseline. In 0.10.0 the task stopped early after one compaction (16/17); the fix is described below.
 
 ### Long-session mid-loop compaction
 
-`long-session-compaction` runs with task-level `context_limit=4000` and the **default threshold 0.8**; three repeats per variant (`--filter long-session --variants "baseline:3,no-compaction:3"`, results in `docs/ablation-long-session-deepseek.json`, spec in [`docs/specs/0002-long-session-mid-loop-compaction.md`](docs/specs/0002-long-session-mid-loop-compaction.md)):
+`long-session-compaction` runs with task-level `context_limit=4000` and the **default threshold 0.8**; five `baseline` repeats and three `no-compaction` repeats (`--filter long-session --variants "baseline:5,no-compaction:3"`, results in `docs/ablation-long-session-deepseek.json`, specs in [`docs/specs/0003-preserve-request-across-compaction.md`](docs/specs/0003-preserve-request-across-compaction.md) and [`0002`](docs/specs/0002-long-session-mid-loop-compaction.md)):
 
-| Variant | Passed | Mean turns | Mean compactions | Mean tokens | Mean time | Total cost |
+| Variant | Passed | Mean turns | Mean compactions | Mean tokens | Mean time | Cost per run |
 | --- | --- | --- | --- | --- | --- | --- |
-| `baseline` (mid-loop compaction on) | 2/3 | 8.3 | **3.3** | **28307** | 10.7s | **$0.0260** |
-| `no-compaction` (off) | 3/3 | 18.7 | 0.0 | **157459** | 14.9s | **$0.1314** |
+| `baseline` (mid-loop compaction on, 5 runs) | **5/5** | 19.2 | 16.2 | **98851** | 36.9s | **$0.0352** |
+| `no-compaction` (off, 3 runs) | 3/3 | 19.0 | 0.0 | **162674** | 15.6s | **$0.0453** |
 
-- **Compaction really triggers at the default threshold**: baseline averages 3.3 mid-loop compactions per run; `no-compaction` triggers 0.
-- **Clear savings**: tokens drop from 157459 to 28307 (~**1/5.6**) and cost from $0.1314 to $0.0260 (~**1/5.1**), with slightly lower time (15.4s → 10.7s).
-- **Costs recorded honestly**: one baseline repeat wrote full log lines instead of ids into `out_2.txt`; the full single run above stopped early after compaction with `out_3.txt` missing. The current summary prompt can lose task details (e.g. "process all 8 parts and verify all 8 outputs"), which is the next improvement: preserve key constraints of the current user request across compaction and re-test on longer tasks.
+- **The fix targets early stopping after compaction**: baseline was 2/3 in 0.10.0 and 0/8 for the unpatched behavior when re-run on 2027-01-01; it is now 5/5, and the model actually completes the task as specified (one part per turn → 19 turns; 0.10.0's 8.3 turns could not have covered 8 reads and 8 writes).
+- **Three fixes** (details in spec 0003): the summary request is now a single rendered transcript message (replaying raw tool_calls made the model continue the conversation and leak `<｜｜DSML｜｜ calls>` tool markup into the summary), the compaction message pins the current user request verbatim, and it ends with an explicit continuation notice (`do not stop to report progress while work remains`).
+- **Savings remain, but the cost and trade-offs are recorded honestly**: tokens drop ~1/1.65 and cost per run ~1/1.29; however, at `context_limit=4000` the system prompt + tools (~1.1k tokens) and one 5KB part result (~1.1k tokens) make compaction trigger nearly every turn (16.2 compactions/run), and each summary is a separate LLM request, so time grows 2.4× (36.9s vs 15.6s). The 0.10.0 claim of "tokens 1/5.6, cost 1/5.1" came from distorted runs that stopped after 8 turns and is no longer the current result.
+- **Next**: add hysteresis / avoid re-summarizing summary-only prefixes / re-test with a window closer to real proportions (e.g. 8k) to recover the latency and cost advantage.
 
 ### Ablations and stability
 
@@ -637,12 +638,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for collaboration conventions, [SECURITY.
 
 ## Release
 
-Repository: <https://github.com/li202412/mini-agent>. `0.9.0` is released; the `0.10.0` changes (final-turn wrap-up, a long-session mid-loop compaction task with task-level compaction settings, `compactions` metric) are released as tag `v0.10.0` / GitHub Release, while PyPI still awaits trusted-publisher setup. Manual steps:
+Repository: <https://github.com/li202412/mini-agent>. `0.10.0` was released as tag `v0.10.0` / GitHub Release; `0.10.1` (pinned user request across compaction, transcript-based summary request, long-session task passing 5/5) is released as tag `v0.10.1`, while PyPI still awaits trusted-publisher setup. Manual steps:
 
 1. Sync versions: `project.version` in `pyproject.toml` and `__version__` in `src/mini_agent/__init__.py`, then run `uv lock` (CI checks both match).
 2. Update `CHANGELOG.md` and commit.
 3. Configure PyPI trusted publishing: owner `li202412`, repo `mini-agent`, workflow `publish.yml`, environment `pypi`.
-4. Tag and push: `git tag v0.10.0 && git push origin v0.10.0`.
+4. Tag and push: `git tag v0.10.1 && git push origin v0.10.1`.
 5. Create a GitHub Release for the tag; `publish.yml` triggers only on `release: published` and verifies `pyproject.toml`, `__version__`, and the tag (without `v`) all match before building and publishing via PyPI trusted publishing.
 6. After publishing, verify with `uv tool install mini-agent` and `mini --version`.
 
@@ -678,7 +679,8 @@ Repository: <https://github.com/li202412/mini-agent>. `0.9.0` is released; the `
 - [x] 0.9.0 released (tag v0.9.0 + GitHub Release; PyPI pending trusted-publisher setup): real Docker verification, `CodingSession`-based evals, ablation runner, mid-loop compaction hook, measurable parallel tools, `safe_split_index` fix
 - [x] Final-turn wrap-up: kernel `wrap_up_final_turn` option + tight-budget ablation (6/16 vs 4/16, all `max_turns` failures removed), spec in `docs/specs/0001-final-turn-wrap-up.md` (shipped in 0.10.0)
 - [x] 0.10.0 released: final-turn wrap-up, long-session mid-loop compaction task and task-level compaction settings, `compactions` metric
-- [ ] Preserve current user-request constraints across compaction (fixes occasional early stop/format drift after compaction on long tasks)
+- [x] 0.10.1 released: compaction pins the current user request verbatim plus a continuation notice, transcript-based summary request (fixes early stop/format drift and DSML summary pollution), long-session task passing 5/5, spec in `docs/specs/0003-preserve-request-across-compaction.md`
+- [ ] Small-window compaction thrash: hysteresis / avoid re-summarizing summary-only prefixes / re-test at an 8k window to cut the 16 summary calls per run
 - [ ] Next: native Anthropic provider, first PyPI release
 - [ ] Optional next steps: native Anthropic provider, containerised exec backend, real tokenizer and cost accounting
 - [ ] TUI / JSONL RPC / plugin system (explicit non-goals, revisit on demand)
@@ -728,7 +730,7 @@ mini-agent/
 │       ├── tools.py           # built-in coding tools
 │       ├── trust.py           # project trust store
 │       └── evals/             # evals: models / loader / runner / ablation / 17 built-in tasks (10 core + 7 behaviour-hard)
-├── tests/                     # 503 pytest cases (including real CLI subprocess E2E)
+├── tests/                     # 513 pytest cases (including real CLI subprocess E2E)
 │   ├── conftest.py            # autouse MINI_HOME isolation
 │   ├── test_doctor.py         # mini doctor states and --json
 │   ├── test_e2e.py            # subprocess + local mock SSE server
@@ -746,14 +748,15 @@ mini-agent/
 ├── docs/
 │   ├── design.md              # design notes and trade-offs (with a decision quick-index)
 │   ├── demo.svg               # README terminal demo (reproducible)
-│   ├── eval-baseline-deepseek-chat.json  # deepseek-chat 17-task baseline (16/17, with cost_usd and compactions)
+│   ├── eval-baseline-deepseek-chat.json  # deepseek-chat 17-task baseline (17/17, with cost_usd and compactions)
 │   ├── ablation-deepseek-chat.json       # 5-variant ablation and repeatability results (16 tasks, pre-wrap-up)
 │   ├── ablation-parallel-deepseek.json   # parallel vs sequential tool ablation
 │   ├── ablation-wrap-up-deepseek.json    # final-turn wrap-up ablation (normal budget)
 │   ├── ablation-wrapup-stress-deepseek.json # final-turn wrap-up ablation (max_turns=3 stress)
 │   ├── ablation-long-session-deepseek.json # long-session compaction ablation (baseline vs no-compaction)
 │   ├── specs/0001-final-turn-wrap-up.md  # wrap-up spec (problem → options → verification)
-│   └── specs/0002-long-session-mid-loop-compaction.md # long-session compaction task spec and results
+│   ├── specs/0002-long-session-mid-loop-compaction.md # long-session compaction task spec and results
+│   └── specs/0003-preserve-request-across-compaction.md # pinned request / transcript summary spec and re-test
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml
