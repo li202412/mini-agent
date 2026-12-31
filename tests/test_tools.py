@@ -34,6 +34,15 @@ async def test_write_and_read_round_trip(tmp_path: Path) -> None:
     assert read.content == "b\nc"
 
 
+async def test_read_rejects_binary_file(tmp_path: Path) -> None:
+    (tmp_path / "blob.bin").write_bytes(b"abc\x00def")
+
+    result = await ReadTool().run({"path": "blob.bin"}, _ctx(tmp_path))
+
+    assert result.is_error
+    assert "binary file not supported" in result.content
+
+
 async def test_read_rejects_path_outside_workspace(tmp_path: Path) -> None:
     result = await ReadTool().run({"path": "../secret.txt"}, _ctx(tmp_path))
     assert result.is_error
@@ -147,6 +156,20 @@ async def test_bash_runs_command_and_reports_exit_code(tmp_path: Path) -> None:
     failed = await BashTool().run({"command": failing_command}, ctx)
     assert failed.is_error
     assert "[exit code 3]" in failed.content
+
+
+async def test_bash_keeps_head_and_tail_when_truncating(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(tools_module, "MAX_OUTPUT_CHARS", 40)
+    command = f"\"{sys.executable}\" -c \"print('A' * 200 + 'TAIL')\""
+
+    result = await BashTool().run({"command": command}, _ctx(tmp_path))
+
+    assert not result.is_error
+    assert result.content.startswith("A")
+    assert "chars truncated" in result.content
+    assert result.content.rstrip().endswith("TAIL")
 
 
 async def test_bash_respects_timeout(tmp_path: Path) -> None:

@@ -114,6 +114,27 @@ async def test_compact_history_summarizes_older_messages(tmp_path: Path) -> None
     assert request.messages == history[:3]
 
 
+async def test_compact_history_keeps_newest_even_when_it_exceeds_budget(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("summary text"), ProviderDone()]])
+    history: list[Message] = [
+        UserMessage(content="a" * 400),
+        AssistantMessage(content="b" * 4000),
+    ]
+
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=10),
+        cancel=CancelToken(),
+    )
+
+    assert result is not None
+    assert result.removed == 1
+    assert result.kept_count == 1
+    assert result.messages[1] == AssistantMessage(content="b" * 4000)
+    assert provider.requests[0].messages == history[:1]
+
+
 async def test_compact_history_returns_none_when_nothing_to_compact(tmp_path: Path) -> None:
     provider = FakeProvider()
     messages: list[Message] = [UserMessage(content="only one")]

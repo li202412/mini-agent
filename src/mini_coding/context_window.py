@@ -88,6 +88,8 @@ def safe_split_index(messages: Sequence[Message], keep_tokens: int) -> int:
     while split > 0 and kept < keep_tokens:
         split -= 1
         kept += estimate_message_tokens(messages[split])
+    if split == 0 and len(messages) > 1 and estimate_message_tokens(messages[-1]) > keep_tokens:
+        split = len(messages) - 1
     while split > 0 and _has_tool_calls(messages[split - 1]):
         split -= 1
     return split

@@ -8,6 +8,8 @@ import os
 import platform
 import re
 import shutil
+import signal
+import tempfile
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
@@ -100,6 +102,20 @@ def _display(workspace: Path, path: Path) -> str:
         return str(path)
 
 
+def _is_int(value: object) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _truncate_output(text: str) -> str:
+    limit = MAX_OUTPUT_CHARS
+    if len(text) <= limit:
+        return text
+    head = limit // 2
+    tail = limit - head
+    omitted = len(text) - limit
+    return f"{text[:head]}\n... [{omitted} chars truncated] ...\n{text[-tail:]}"
+
+
 class ReadTool:
     name = "read"
     description = (
@@ -124,22 +140,49 @@ class ReadTool:
             return AgentToolResult(str(exc), is_error=True)
         if not path.is_file():
             return AgentToolResult(f"File not found: {arguments.get('path')}", is_error=True)
-
-        text = path.read_text(encoding="utf-8", errors="replace")
-        lines = text.splitlines()
         start = arguments.get("start_line", 1)
-        end = arguments.get("end_line", len(lines))
-        if not isinstance(start, int) or not isinstance(end, int) or start < 1 or end < start:
+        end = arguments.get("end_line")
+        if (
+            not _is_int(start)
+            or start < 1
+            or (end is not None and (not _is_int(end) or end < start or end < 1))
+        ):
             return AgentToolResult("Invalid line range.", is_error=True)
-        selected = lines[start - 1 : end]
+
+        try:
+            with path.open("rb") as handle:
+                probe = handle.read(8192)
+        except OSError as exc:
+            return AgentToolResult(str(exc), is_error=True)
+        if b"\x00" in probe:
+            return AgentToolResult(
+                f"binary file not supported: {arguments.get('path')}", is_error=True
+            )
+
+        selected: list[str] = []
         truncated = False
-        if len(selected) > MAX_READ_LINES:
-            selected = selected[:MAX_READ_LINES]
-            truncated = True
+        total_chars = 0
+        with path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line_number, line in enumerate(handle, start=1):
+                if line_number < start:
+                    continue
+                if end is not None and line_number > end:
+                    break
+                if len(selected) >= MAX_READ_LINES:
+                    truncated = True
+                    break
+                cleaned = line.rstrip("\r\n")
+                separator = 1 if selected else 0
+                candidate_total = total_chars + len(cleaned) + separator
+                if candidate_total > MAX_READ_CHARS:
+                    allowed = MAX_READ_CHARS - total_chars - separator
+                    if allowed > 0:
+                        selected.append(cleaned[:allowed])
+                    truncated = True
+                    break
+                selected.append(cleaned)
+                total_chars = candidate_total
         body = "\n".join(selected)
-        if len(body) > MAX_READ_CHARS:
-            body = body[:MAX_READ_CHARS]
-            truncated = True
         if truncated:
             body += "\n... [output truncated]"
         return AgentToolResult(body or "(empty file)")
@@ -167,7 +210,16 @@ class WriteTool:
         if not isinstance(content, str):
             return AgentToolResult("content must be a string", is_error=True)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+                handle.write(content)
+                handle.flush()
+            os.replace(temp_name, path)
+        except BaseException:
+            with suppress(OSError):
+                os.unlink(temp_name)
+            raise
         return AgentToolResult(
             f"Wrote {len(content)} characters to {_display(ctx.workspace, path)}"
         )
@@ -257,6 +309,9 @@ class BashTool:
             return AgentToolResult("Cancelled before execution.", is_error=True)
 
         shell = resolve_shell()
+        spawn_kwargs: dict[str, Any] = {}
+        if platform.system() != "Windows":
+            spawn_kwargs["start_new_session"] = True
         process = await asyncio.create_subprocess_exec(
             shell.executable,
             *shell.args,
@@ -264,6 +319,7 @@ class BashTool:
             cwd=ctx.workspace,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            **spawn_kwargs,
         )
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=float(timeout))
@@ -277,8 +333,7 @@ class BashTool:
         output = _decode_output(stdout)
         error_output = _decode_output(stderr)
         combined = output + (("\n" + error_output) if error_output else "")
-        if len(combined) > MAX_OUTPUT_CHARS:
-            combined = combined[:MAX_OUTPUT_CHARS] + "\n... [output truncated]"
+        combined = _truncate_output(combined)
         if process.returncode:
             combined = (combined + "\n" if combined else "") + f"[exit code {process.returncode}]"
             return AgentToolResult(combined or f"[exit code {process.returncode}]", is_error=True)
@@ -286,6 +341,21 @@ class BashTool:
 
 
 async def _kill(process: asyncio.subprocess.Process) -> None:
+    if platform.system() == "Windows":
+        with suppress(Exception):
+            killer = await asyncio.create_subprocess_exec(
+                "taskkill",
+                "/F",
+                "/T",
+                "/PID",
+                str(process.pid),
+                stdout=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+            await killer.wait()
+    else:
+        with suppress(ProcessLookupError, PermissionError):
+            os.killpg(os.getpgid(process.pid), signal.SIGKILL)  # type: ignore[attr-defined]
     with suppress(ProcessLookupError):
         process.kill()
     with suppress(Exception):
