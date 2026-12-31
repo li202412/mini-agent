@@ -3,12 +3,13 @@ from typing import Any
 
 import pytest
 
-from mini_agent.messages import ToolCall
+from mini_agent.messages import ToolCall, UserMessage
 from mini_agent.provider_events import ProviderDone, TextDelta, ToolCallReady
 from mini_agent.session import JsonlSessionStorage
 from mini_agent.usage import Usage
 from mini_ai.fake import FakeProvider
 from mini_coding.cli import main
+from mini_coding.trust import TrustStore
 
 
 def _factory(provider: FakeProvider):
@@ -183,6 +184,82 @@ def test_non_interactive_denies_unapproved_tool_calls(
     assert not (tmp_path / "note.txt").exists()
     assert "denied" in out
     assert "--yolo" in out
+
+
+def test_interactive_trust_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    (workspace / "AGENTS.md").write_text("PROJECT RULES", encoding="utf-8")
+    answers = iter(["y", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    code = main(
+        ["--no-session", "--cwd", str(workspace)],
+        provider_factory=_factory(FakeProvider()),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "trusted" in out
+    assert TrustStore().is_trusted(workspace)
+
+
+def test_interactive_skills_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    skill_dir = workspace / "skills" / "demo"
+    skill_dir.mkdir(parents=True)
+    (skill_dir / "SKILL.md").write_text(
+        "---\nname: demo\ndescription: does things\n---\nBody\n", encoding="utf-8"
+    )
+    monkeypatch.setenv("MINI_HOME", str(home))
+    TrustStore().trust(workspace)
+    answers = iter(["/skills", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    code = main(
+        ["--no-session", "--cwd", str(workspace)],
+        provider_factory=_factory(FakeProvider()),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "demo: does things" in out
+
+
+def test_prompt_template_command_sends_expanded_prompt(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    prompts_dir = workspace / "prompts"
+    prompts_dir.mkdir(parents=True)
+    (prompts_dir / "review.md").write_text("Review $1 with $ARGUMENTS", encoding="utf-8")
+    monkeypatch.setenv("MINI_HOME", str(home))
+    TrustStore().trust(workspace)
+    provider = FakeProvider(script=[[TextDelta("ok"), ProviderDone()]])
+    answers = iter(["/prompt review src/app.py strict", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    code = main(
+        ["--no-session", "--cwd", str(workspace)],
+        provider_factory=_factory(provider),
+    )
+
+    capsys.readouterr()
+    assert code == 0
+    assert provider.requests[0].messages[0] == UserMessage(
+        content="Review src/app.py with src/app.py strict"
+    )
 
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:

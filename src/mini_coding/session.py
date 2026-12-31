@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from pathlib import Path
 
 from rich.console import Console
@@ -32,8 +32,16 @@ from mini_coding.context_window import (
     estimate_history_tokens,
     needs_compaction,
 )
+from mini_coding.resources import (
+    PromptTemplate,
+    Skill,
+    discover_prompts,
+    discover_skills,
+    skill_index_entries,
+)
 from mini_coding.system_prompt import PromptResources, build_system_prompt, discover_agents_md
 from mini_coding.tools import create_coding_tools
+from mini_coding.trust import TrustStore
 
 
 class UsageTracker:
@@ -77,6 +85,8 @@ class CodingSession:
         storage: JsonlSessionStorage | None,
         harness: AgentHarness,
         interactive: bool,
+        skills: Sequence[Skill] = (),
+        prompts: Sequence[PromptTemplate] = (),
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -87,6 +97,8 @@ class CodingSession:
         self.tracker = UsageTracker()
         provider_model = getattr(provider, "model", None)
         self.model = provider_model if isinstance(provider_model, str) else settings.model
+        self.skills = list(skills)
+        self.prompts = list(prompts)
 
     @classmethod
     async def create(
@@ -104,8 +116,17 @@ class CodingSession:
             _repair_storage(storage)
             history = storage.messages()
         tools = create_coding_tools()
+        trusted = TrustStore().is_trusted(settings.workspace)
+        agents_md = (
+            discover_agents_md(settings.workspace, include_project=trusted)
+            if settings.agents_md_enabled
+            else ""
+        )
+        skills = discover_skills(settings.workspace, include_project=trusted)
+        prompts = discover_prompts(settings.workspace, include_project=trusted)
         resources = PromptResources(
-            agents_md=discover_agents_md(settings.workspace) if settings.agents_md_enabled else "",
+            agents_md=agents_md,
+            skills=skill_index_entries(skills, settings.workspace),
         )
         if approver is None and settings.approval_mode != "auto":
             approver = make_approver(Console(), settings.approval_mode, interactive=interactive)
@@ -128,6 +149,8 @@ class CodingSession:
             storage=storage,
             harness=harness,
             interactive=interactive,
+            skills=skills,
+            prompts=prompts,
         )
 
     def set_model(self, name: str) -> None:

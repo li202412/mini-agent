@@ -19,7 +19,9 @@ from mini_coding.commands import CommandRegistry, default_commands
 from mini_coding.config import DEFAULT_BASE_URL, ConfigError, Settings, load_settings
 from mini_coding.paths import latest_session_path, new_session_path
 from mini_coding.render import Renderer
+from mini_coding.resources import has_project_resources
 from mini_coding.session import CodingSession
+from mini_coding.trust import TrustStore
 
 ProviderFactory = Callable[[Settings], ModelProvider]
 
@@ -107,6 +109,26 @@ async def _run_prompt(session: CodingSession, text: str, renderer: Renderer) -> 
         renderer.console.print("\n[yellow]cancelled[/]")
 
 
+def _maybe_prompt_trust(console: Console, workspace: Path) -> None:
+    """Ask once whether project resources in an untrusted workspace may be used."""
+    if not has_project_resources(workspace):
+        return
+    store = TrustStore()
+    if store.is_trusted(workspace):
+        return
+    console.print(
+        f"[yellow]project resources found in {workspace}[/] (AGENTS.md / skills / prompts)"
+    )
+    try:
+        answer = input(f"Trust project resources in {workspace}? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        console.print()
+        return
+    if answer.strip().lower() in {"y", "yes"}:
+        store.trust(workspace)
+        console.print("[green]trusted[/] project resources for this workspace")
+
+
 async def _repl(session: CodingSession, renderer: Renderer, commands: CommandRegistry) -> int:
     settings = session.settings
     location = str(session.storage.path) if session.storage is not None else "disabled"
@@ -127,8 +149,10 @@ async def _repl(session: CodingSession, renderer: Renderer, commands: CommandReg
         if result is not None:
             if result.should_exit:
                 return 0
-            if result.output:
+            if result.output is not None:
                 renderer.console.print(result.output)
+            if result.prompt is not None:
+                await _run_prompt(session, result.prompt, renderer)
             continue
         await _run_prompt(session, line, renderer)
 
@@ -160,9 +184,16 @@ async def _amain(
         console.print(f"[red]error:[/] {exc}")
         return 2
 
-    renderer = Renderer(console)
     prompt = " ".join(args.prompt).strip()
     interactive = not prompt
+    if interactive:
+        _maybe_prompt_trust(console, settings.workspace)
+    elif has_project_resources(settings.workspace) and not TrustStore().is_trusted(
+        settings.workspace
+    ):
+        console.print("[dim]project resources ignored: workspace is not trusted[/]")
+
+    renderer = Renderer(console)
     approver = make_approver(console, settings.approval_mode, interactive=interactive)
     session = await CodingSession.create(
         settings,

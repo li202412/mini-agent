@@ -14,6 +14,7 @@ from mini_coding.system_prompt import (
     build_system_prompt,
     discover_agents_md,
 )
+from mini_coding.trust import TrustStore
 
 
 def _settings(tmp_path: Path, **overrides: Any) -> Settings:
@@ -75,6 +76,7 @@ async def test_coding_session_injects_agents_md_unless_disabled(
     workspace.mkdir()
     monkeypatch.setenv("MINI_HOME", str(home))
     (workspace / "AGENTS.md").write_text("ALWAYS RUN TESTS", encoding="utf-8")
+    TrustStore().trust(workspace)
     provider = FakeProvider()
 
     session = await CodingSession.create(_settings(workspace), provider)
@@ -82,6 +84,21 @@ async def test_coding_session_injects_agents_md_unless_disabled(
 
     disabled = await CodingSession.create(_settings(workspace, agents_md_enabled=False), provider)
     assert "ALWAYS RUN TESTS" not in disabled.harness.config.system_prompt
+
+
+async def test_untrusted_project_agents_md_is_ignored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    (workspace / "AGENTS.md").write_text("ALWAYS RUN TESTS", encoding="utf-8")
+
+    session = await CodingSession.create(_settings(workspace), FakeProvider())
+
+    assert "ALWAYS RUN TESTS" not in session.harness.config.system_prompt
 
 
 def test_cli_no_agents_md_flag(
@@ -93,6 +110,7 @@ def test_cli_no_agents_md_flag(
     workspace.mkdir()
     monkeypatch.setenv("MINI_HOME", str(home))
     (workspace / "AGENTS.md").write_text("SECRET RULES", encoding="utf-8")
+    TrustStore().trust(workspace)
     provider = FakeProvider(script=[[TextDelta("ok"), ProviderDone()]])
 
     def factory(_settings: Any) -> FakeProvider:

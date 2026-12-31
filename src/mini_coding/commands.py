@@ -14,6 +14,7 @@ from mini_agent.provider import ProviderError
 from mini_agent.session import Entry, SessionError, children, path_to_entry
 from mini_coding import paths
 from mini_coding.context_window import CompactionError
+from mini_coding.resources import expand_prompt_template, skill_index_entries
 from mini_coding.session import CodingSession
 
 
@@ -23,6 +24,7 @@ class CommandResult:
 
     output: str | RenderableType | None = None
     should_exit: bool = False
+    prompt: str | None = None
 
 
 CommandHandler = Callable[[CodingSession, str], Awaitable[CommandResult]]
@@ -181,6 +183,27 @@ async def _label(session: CodingSession, args: str) -> CommandResult:
     return CommandResult(output=f"[dim]labeled {entry_id}: {parts[1]}[/]")
 
 
+async def _skills(session: CodingSession, args: str) -> CommandResult:
+    entries = skill_index_entries(session.skills, session.settings.workspace)
+    if not entries:
+        return CommandResult(output="[dim]no skills available[/]")
+    lines = [f"- {entry}" for entry in entries]
+    return CommandResult(output="skills:\n" + "\n".join(lines))
+
+
+async def _prompt(session: CodingSession, args: str) -> CommandResult:
+    parts = args.split(maxsplit=1)
+    if not parts:
+        names = ", ".join(template.name for template in session.prompts) or "(none)"
+        return CommandResult(output=f"prompts: {names}")
+    name = parts[0]
+    template = next((item for item in session.prompts if item.name == name), None)
+    if template is None:
+        return CommandResult(output=f"[red]prompt template not found:[/] {name}")
+    template_args = parts[1] if len(parts) > 1 else ""
+    return CommandResult(prompt=expand_prompt_template(template.body, template_args))
+
+
 async def _exit(session: CodingSession, args: str) -> CommandResult:
     return CommandResult(should_exit=True)
 
@@ -275,6 +298,8 @@ def default_commands() -> CommandRegistry:
     registry.register("/help", _help_handler(registry), help="show available commands")
     registry.register("/usage", _usage, help="show token usage for this session")
     registry.register("/tools", _tools, help="list available tools")
+    registry.register("/skills", _skills, help="list available skills")
+    registry.register("/prompt", _prompt, help="run a prompt template: /prompt <name> [args]")
     registry.register("/model", _model, help="show or switch the model: /model [name]")
     registry.register("/compact", _compact, help="summarize older messages to free context")
     registry.register("/tree", _tree, help="show the session entry tree")
