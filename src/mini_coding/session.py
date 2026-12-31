@@ -10,6 +10,7 @@ from mini_agent.events import (
     AgentEvent,
     CompactionFinished,
     CompactionStarted,
+    TurnFinished,
 )
 from mini_agent.harness import AgentHarness, AgentHarnessConfig
 from mini_agent.messages import Message
@@ -17,6 +18,7 @@ from mini_agent.provider import ModelProvider, ProviderError
 from mini_agent.session import JsonlSessionStorage
 from mini_agent.tool_history import repair_tool_history
 from mini_agent.tools import ToolRegistry
+from mini_agent.usage import Usage
 from mini_coding.config import Settings
 from mini_coding.context_window import (
     CompactionError,
@@ -26,6 +28,22 @@ from mini_coding.context_window import (
     needs_compaction,
 )
 from mini_coding.tools import create_coding_tools
+
+
+class UsageTracker:
+    """Accumulates token usage and turn counts across one coding session."""
+
+    def __init__(self) -> None:
+        self.total = Usage()
+        self.turns = 0
+
+    def add(self, usage: Usage | None) -> None:
+        if usage is not None:
+            self.total = self.total + usage
+
+    def record_turn(self, usage: Usage | None) -> None:
+        self.turns += 1
+        self.add(usage)
 
 
 class CodingSession:
@@ -47,6 +65,7 @@ class CodingSession:
         self.storage = storage
         self.harness = harness
         self.interactive = interactive
+        self.tracker = UsageTracker()
 
     @classmethod
     async def create(
@@ -87,6 +106,7 @@ class CodingSession:
 
     async def prompt(self, text: str) -> AsyncIterator[AgentEvent]:
         """Compact when needed, then stream one prompt through the harness."""
+        compaction_usage: Usage | None = None
         if needs_compaction(
             self.harness.messages, settings=self.settings, tools=self.tools.schemas()
         ):
@@ -103,6 +123,7 @@ class CodingSession:
                 compacted = None
             if compacted is not None:
                 self._apply_compaction(compacted)
+                compaction_usage = compacted.usage
                 yield CompactionFinished(
                     tokens_before=compacted.tokens_before,
                     tokens_after=compacted.tokens_after,
@@ -112,6 +133,14 @@ class CodingSession:
         stream = self.harness.prompt(text)
         try:
             async for event in stream:
+                if isinstance(event, TurnFinished):
+                    usage = event.usage
+                    if compaction_usage is not None:
+                        usage = compaction_usage + usage if usage is not None else compaction_usage
+                        compaction_usage = None
+                    self.tracker.record_turn(usage)
+                    yield TurnFinished(turn=event.turn, usage=usage)
+                    continue
                 yield event
         finally:
             await stream.aclose()
@@ -128,6 +157,7 @@ class CodingSession:
         if result is None:
             return None
         self._apply_compaction(result)
+        self.tracker.add(result.usage)
         return result
 
     def repair(self) -> None:

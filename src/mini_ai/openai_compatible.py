@@ -1,4 +1,4 @@
-"""OpenAI-compatible chat-completions provider."""
+"""OpenAI-compatible chat-completions provider with retries and usage."""
 
 from __future__ import annotations
 
@@ -10,9 +10,10 @@ import httpx
 
 from mini_agent.cancel import CancelToken
 from mini_agent.messages import AssistantMessage, Message, UserMessage
-from mini_agent.provider import ProviderError
-from mini_agent.provider_events import ProviderEvent
+from mini_agent.provider_events import ProviderDone, ProviderEvent
+from mini_ai.errors import ProviderError
 from mini_ai.http import build_client, build_headers
+from mini_ai.retry import RetryPolicy, parse_retry_after, retry_delay, sleep_cancellable
 from mini_ai.stream import parse_stream
 
 
@@ -61,12 +62,14 @@ class OpenAICompatibleProvider:
         model: str,
         timeout: float = 120.0,
         transport: httpx.AsyncBaseTransport | None = None,
+        retry: RetryPolicy | None = None,
     ) -> None:
         self.api_key = api_key
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.timeout = timeout
         self._transport = transport
+        self.retry = retry or RetryPolicy()
 
     async def stream(
         self,
@@ -80,10 +83,38 @@ class OpenAICompatibleProvider:
             "model": self.model,
             "messages": to_openai_messages(messages, system_prompt),
             "stream": True,
+            "stream_options": {"include_usage": True},
         }
         if tools:
             payload["tools"] = tools
 
+        attempt = 0
+        while True:
+            attempt += 1
+            emitted = False
+            try:
+                async for event in self._stream_once(payload, cancel):
+                    emitted = True
+                    yield event
+                return
+            except ProviderError as exc:
+                if (
+                    cancel.cancelled
+                    or not exc.retryable
+                    or emitted
+                    or attempt >= self.retry.max_attempts
+                ):
+                    raise
+                delay = retry_delay(attempt, self.retry, exc.retry_after)
+                if not await sleep_cancellable(delay, cancel):
+                    yield ProviderDone()
+                    return
+
+    async def _stream_once(
+        self,
+        payload: dict[str, Any],
+        cancel: CancelToken,
+    ) -> AsyncIterator[ProviderEvent]:
         client = build_client(timeout=self.timeout, transport=self._transport)
         try:
             async with client.stream(
@@ -94,10 +125,21 @@ class OpenAICompatibleProvider:
             ) as response:
                 if response.status_code >= 400:
                     body = (await response.aread()).decode("utf-8", errors="replace")
-                    raise ProviderError(f"HTTP {response.status_code}: {body[:500]}")
+                    raise self._http_error(response, body)
                 async for event in parse_stream(response.aiter_lines(), cancel=cancel):
                     yield event
         except httpx.HTTPError as exc:
-            raise ProviderError(f"request failed: {exc}") from exc
+            raise ProviderError(f"request failed: {exc}", retryable=True) from exc
         finally:
             await client.aclose()
+
+    def _http_error(self, response: httpx.Response, body: str) -> ProviderError:
+        status = response.status_code
+        retryable = status in self.retry.retryable_status
+        retry_after = parse_retry_after(response.headers.get("Retry-After")) if retryable else None
+        return ProviderError(
+            f"HTTP {status}: {body[:500]}",
+            status=status,
+            retryable=retryable,
+            retry_after=retry_after,
+        )

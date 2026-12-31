@@ -16,6 +16,7 @@ from mini_agent.events import (
     CompactionStarted,
     ToolFinished,
     ToolStarted,
+    TurnFinished,
 )
 from mini_agent.provider_events import TextDelta, ThinkingDelta
 
@@ -57,6 +58,12 @@ class Renderer:
             )
         elif isinstance(event, AssistantMessageDone):
             self._end_line()
+        elif isinstance(event, TurnFinished):
+            if event.usage is not None:
+                self._end_line()
+                self.console.print(
+                    f"[dim]tokens: in={event.usage.input_tokens} out={event.usage.output_tokens}[/]"
+                )
         elif isinstance(event, CompactionStarted):
             self._end_line()
             self.console.print(f"[dim]compacting context (~{event.tokens_before} tokens)...[/]")

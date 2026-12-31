@@ -30,6 +30,7 @@ from mini_agent.provider_events import (
     ToolCallReady,
 )
 from mini_agent.tools import AgentToolResult, ToolContext, ToolRegistry
+from mini_agent.usage import Usage
 
 BeforeToolCall = Callable[[ToolCall], Awaitable[str | None]]
 MessageSource = Callable[[], list[Message]]
@@ -76,6 +77,7 @@ async def run_agent_loop(
         turn += 1
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
+        usage: Usage | None = None
         try:
             async for event in provider.stream(
                 messages,
@@ -91,6 +93,8 @@ async def run_agent_loop(
                 elif isinstance(event, ToolCallReady):
                     tool_calls.append(event.tool_call)
                 elif isinstance(event, ProviderDone):
+                    if event.usage is not None:
+                        usage = event.usage if usage is None else usage + event.usage
                     continue
         except ProviderError as exc:
             yield AgentError(str(exc))
@@ -116,9 +120,9 @@ async def run_agent_loop(
                 if follow_ups:
                     for message in follow_ups:
                         record(message)
-                    yield TurnFinished(turn)
+                    yield TurnFinished(turn, usage=usage)
                     continue
-            yield TurnFinished(turn)
+            yield TurnFinished(turn, usage=usage)
             yield AgentFinished("completed")
             return
 
@@ -142,7 +146,7 @@ async def run_agent_loop(
             record(result)
             yield ToolFinished(call=call, result=result)
 
-        yield TurnFinished(turn)
+        yield TurnFinished(turn, usage=usage)
         if cancel.cancelled:
             yield AgentFinished("cancelled")
             return

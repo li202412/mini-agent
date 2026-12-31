@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from mini_agent.messages import ToolCall
+from mini_agent.usage import Usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +34,7 @@ class ProviderDone:
     """The provider finished one response."""
 
     finish_reason: str = "stop"
+    usage: Usage | None = None
 
 
 ProviderEvent = TextDelta | ThinkingDelta | ToolCallReady | ProviderDone

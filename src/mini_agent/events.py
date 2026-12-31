@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from mini_agent.messages import AssistantMessage, ToolCall, ToolResultMessage
 from mini_agent.provider_events import TextDelta, ThinkingDelta
+from mini_agent.usage import Usage
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +28,7 @@ class ToolFinished:
 @dataclass(frozen=True, slots=True)
 class TurnFinished:
     turn: int
+    usage: Usage | None = None
 
 
 @dataclass(frozen=True, slots=True)

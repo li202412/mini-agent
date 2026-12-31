@@ -16,6 +16,7 @@ from mini_agent.messages import (
 )
 from mini_agent.provider import ModelProvider
 from mini_agent.provider_events import ProviderDone, TextDelta
+from mini_agent.usage import Usage
 from mini_coding.config import Settings
 
 SUMMARY_SYSTEM_PROMPT = """\
@@ -117,18 +118,20 @@ class CompactionResult:
     messages: list[Message]
     summary: str
     removed: int
+    kept_count: int
     tokens_before: int
     tokens_after: int
+    usage: Usage | None = None
 
 
-async def summarize_messages(
+async def _summarize(
     messages: Sequence[Message],
     *,
     provider: ModelProvider,
     cancel: CancelToken,
-) -> str:
-    """Ask the model for a compact summary of ``messages``."""
+) -> tuple[str, Usage | None]:
     parts: list[str] = []
+    usage: Usage | None = None
     async for event in provider.stream(
         list(messages),
         system_prompt=SUMMARY_SYSTEM_PROMPT,
@@ -138,10 +141,22 @@ async def summarize_messages(
         if isinstance(event, TextDelta):
             parts.append(event.text)
         elif isinstance(event, ProviderDone):
+            usage = event.usage
             break
     summary = "".join(parts).strip()
     if not summary:
         raise CompactionError("model returned an empty summary")
+    return summary, usage
+
+
+async def summarize_messages(
+    messages: Sequence[Message],
+    *,
+    provider: ModelProvider,
+    cancel: CancelToken,
+) -> str:
+    """Ask the model for a compact summary of ``messages``."""
+    summary, _ = await _summarize(messages, provider=provider, cancel=cancel)
     return summary
 
 
@@ -165,12 +180,14 @@ async def compact_history(
     older = list(messages[:split])
     recent = list(messages[split:])
     tokens_before = estimate_history_tokens(messages)
-    summary = await summarize_messages(older, provider=provider, cancel=cancel)
+    summary, usage = await _summarize(older, provider=provider, cancel=cancel)
     compacted: list[Message] = [summary_message(summary), *recent]
     return CompactionResult(
         messages=compacted,
         summary=summary,
         removed=len(older),
+        kept_count=len(recent),
         tokens_before=tokens_before,
         tokens_after=estimate_history_tokens(compacted),
+        usage=usage,
     )

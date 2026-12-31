@@ -8,7 +8,6 @@ from typing import Any
 
 from mini_agent.cancel import CancelToken
 from mini_agent.messages import ToolCall
-from mini_agent.provider import ProviderError
 from mini_agent.provider_events import (
     ProviderDone,
     ProviderEvent,
@@ -16,6 +15,8 @@ from mini_agent.provider_events import (
     ThinkingDelta,
     ToolCallReady,
 )
+from mini_agent.usage import Usage
+from mini_ai.errors import ProviderError
 
 
 def parse_sse_data(raw_line: str) -> str | None:
@@ -52,6 +53,16 @@ def accumulate_tool_delta(state: dict[int, dict[str, str]], tool_delta: object) 
             entry["arguments"] += function["arguments"]
 
 
+def parse_usage(raw: object) -> Usage | None:
+    if not isinstance(raw, dict):
+        return None
+    input_tokens = raw.get("prompt_tokens")
+    output_tokens = raw.get("completion_tokens")
+    if not isinstance(input_tokens, int) or not isinstance(output_tokens, int):
+        return None
+    return Usage(input_tokens=input_tokens, output_tokens=output_tokens)
+
+
 def build_tool_call(index: int, entry: dict[str, str]) -> ToolCall:
     name = entry["name"]
     raw_arguments = entry["arguments"] or "{}"
@@ -72,6 +83,7 @@ async def parse_stream(
     """Turn an OpenAI SSE line stream into provider events."""
     tool_state: dict[int, dict[str, str]] = {}
     finish_reason = "stop"
+    usage: Usage | None = None
     async for raw_line in lines:
         if cancel.cancelled:
             break
@@ -81,6 +93,7 @@ async def parse_stream(
         if data == "[DONE]":
             break
         chunk = parse_chunk(data)
+        usage = parse_usage(chunk.get("usage")) or usage
         choices = chunk.get("choices")
         if not isinstance(choices, list) or not choices:
             continue
@@ -104,4 +117,4 @@ async def parse_stream(
     if not cancel.cancelled:
         for index in sorted(tool_state):
             yield ToolCallReady(build_tool_call(index, tool_state[index]))
-    yield ProviderDone(finish_reason=finish_reason)
+    yield ProviderDone(finish_reason=finish_reason, usage=usage)

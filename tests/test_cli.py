@@ -5,6 +5,7 @@ import pytest
 
 from mini_agent.provider_events import ProviderDone, TextDelta
 from mini_agent.session import JsonlSessionStorage
+from mini_agent.usage import Usage
 from mini_ai.fake import FakeProvider
 from mini_coding.cli import main
 
@@ -88,6 +89,23 @@ def test_interactive_chat_exits_on_quit(
     assert code == 0
     assert "reply" in capsys.readouterr().out
     assert len(provider.requests) == 1
+
+
+def test_interactive_usage_command_reports_tokens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = iter(["hi", "/usage", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    provider = FakeProvider(
+        script=[[TextDelta("reply"), ProviderDone(usage=Usage(input_tokens=10, output_tokens=5))]]
+    )
+
+    code = main(["--no-session", "--cwd", str(tmp_path)], provider_factory=_factory(provider))
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "tokens: in=10 out=5" in out
+    assert "usage: in=10 out=5 total=15 turns=1" in out
 
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:

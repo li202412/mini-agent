@@ -6,8 +6,10 @@ import pytest
 from mini_agent.cancel import CancelToken
 from mini_agent.messages import UserMessage
 from mini_agent.provider_events import ProviderDone, TextDelta, ThinkingDelta, ToolCallReady
+from mini_agent.usage import Usage
 from mini_ai.errors import ProviderError
 from mini_ai.openai_compatible import OpenAICompatibleProvider
+from mini_ai.retry import RetryPolicy
 
 SSE_BODY = "\n".join(
     [
@@ -31,12 +33,17 @@ SSE_BODY = "\n".join(
 )
 
 
-def _provider(transport: httpx.MockTransport) -> OpenAICompatibleProvider:
+def _provider(
+    transport: httpx.MockTransport,
+    *,
+    max_attempts: int = 3,
+) -> OpenAICompatibleProvider:
     return OpenAICompatibleProvider(
         api_key="test-key",
         base_url="http://example.test/v1",
         model="test-model",
         transport=transport,
+        retry=RetryPolicy(max_attempts=max_attempts, base_delay=0.001, max_delay=0.001),
     )
 
 
@@ -76,6 +83,152 @@ async def test_stream_parses_text_thinking_and_tool_calls() -> None:
     assert payload["stream"] is True
     assert payload["messages"][0] == {"role": "system", "content": "system"}
     assert payload["tools"] == [{"type": "function", "function": {"name": "read"}}]
+    assert payload["stream_options"] == {"include_usage": True}
+
+
+async def test_stream_parses_usage_chunk() -> None:
+    body = "\n".join(
+        [
+            'data: {"choices":[{"delta":{"content":"hi"}}]}',
+            "",
+            'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}',
+            "",
+            'data: {"choices":[],"usage":{"prompt_tokens":12,"completion_tokens":7}}',
+            "",
+            "data: [DONE]",
+            "",
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=body)
+
+    provider = _provider(httpx.MockTransport(handler))
+    events = [
+        event
+        async for event in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        )
+    ]
+
+    done = events[-1]
+    assert isinstance(done, ProviderDone)
+    assert done.finish_reason == "stop"
+    assert done.usage == Usage(input_tokens=12, output_tokens=7)
+
+
+async def test_retries_429_then_succeeds() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            return httpx.Response(429, text="slow down", headers={"Retry-After": "0"})
+        return httpx.Response(200, text=SSE_BODY)
+
+    provider = _provider(httpx.MockTransport(handler))
+    events = [
+        event
+        async for event in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        )
+    ]
+
+    assert len(calls) == 2
+    assert any(isinstance(event, TextDelta) for event in events)
+    assert isinstance(events[-1], ProviderDone)
+
+
+async def test_retries_network_errors_then_succeeds() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.ConnectError("connection refused")
+        return httpx.Response(200, text=SSE_BODY)
+
+    provider = _provider(httpx.MockTransport(handler))
+    events = [
+        event
+        async for event in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        )
+    ]
+
+    assert len(calls) == 2
+    assert any(isinstance(event, TextDelta) for event in events)
+
+
+async def test_5xx_retries_are_exhausted() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(503, text="unavailable")
+
+    provider = _provider(httpx.MockTransport(handler), max_attempts=2)
+    with pytest.raises(ProviderError, match="HTTP 503"):
+        async for _ in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        ):
+            pass
+    assert len(calls) == 2
+
+
+async def test_400_is_not_retried() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(400, text="bad request")
+
+    provider = _provider(httpx.MockTransport(handler))
+    with pytest.raises(ProviderError, match="HTTP 400") as exc_info:
+        async for _ in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        ):
+            pass
+    assert len(calls) == 1
+    assert exc_info.value.status == 400
+    assert not exc_info.value.retryable
+
+
+async def test_429_exhausted_reports_status_and_retry_after() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(429, text="slow down", headers={"Retry-After": "3"})
+
+    provider = _provider(httpx.MockTransport(handler), max_attempts=1)
+    with pytest.raises(ProviderError, match="HTTP 429") as exc_info:
+        async for _ in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        ):
+            pass
+    assert len(calls) == 1
+    assert exc_info.value.status == 429
+    assert exc_info.value.retryable
+    assert exc_info.value.retry_after == 3.0
 
 
 async def test_stream_raises_on_http_error() -> None:

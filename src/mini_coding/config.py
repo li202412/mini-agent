@@ -14,6 +14,7 @@ DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_MAX_TURNS = 12
 DEFAULT_CONTEXT_LIMIT = 128_000
 DEFAULT_COMPACT_THRESHOLD = 0.8
+DEFAULT_RETRY_MAX_ATTEMPTS = 3
 MIN_KEEP_TOKENS = 64
 DEFAULT_SYSTEM_PROMPT = """\
 You are mini, a concise coding assistant working inside the user's project directory.
@@ -39,6 +40,7 @@ class Settings:
     compact_threshold: float = DEFAULT_COMPACT_THRESHOLD
     compact_keep_tokens: int | None = None
     compaction_enabled: bool = True
+    retry_max_attempts: int = DEFAULT_RETRY_MAX_ATTEMPTS
 
     def __post_init__(self) -> None:
         if self.max_turns < 1:
@@ -49,6 +51,8 @@ class Settings:
             raise ConfigError("compact_threshold must be in (0, 1]")
         if self.compact_keep_tokens is not None and self.compact_keep_tokens < 1:
             raise ConfigError("compact_keep_tokens must be at least 1")
+        if self.retry_max_attempts < 1:
+            raise ConfigError("retry_max_attempts must be at least 1")
         object.__setattr__(self, "workspace", Path(self.workspace).expanduser().resolve())
         object.__setattr__(self, "base_url", self.base_url.rstrip("/"))
 
@@ -74,6 +78,7 @@ def load_settings(
     max_turns: int | None = None,
     context_limit: int | None = None,
     compaction_enabled: bool = True,
+    retry_max_attempts: int | None = None,
     env: Mapping[str, str] | None = None,
 ) -> Settings:
     """Build settings from explicit values, falling back to environment variables."""
@@ -97,4 +102,7 @@ def load_settings(
         max_turns=max_turns if max_turns is not None else DEFAULT_MAX_TURNS,
         context_limit=resolved_limit if resolved_limit is not None else DEFAULT_CONTEXT_LIMIT,
         compaction_enabled=compaction_enabled,
+        retry_max_attempts=(
+            retry_max_attempts if retry_max_attempts is not None else DEFAULT_RETRY_MAX_ATTEMPTS
+        ),
     )

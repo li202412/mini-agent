@@ -14,6 +14,7 @@ from mini_agent.events import CompactionFinished, CompactionStarted
 from mini_agent.provider import ModelProvider, ProviderError
 from mini_agent.session import JsonlSessionStorage, SessionError
 from mini_ai.openai_compatible import OpenAICompatibleProvider
+from mini_ai.retry import RetryPolicy
 from mini_coding.config import DEFAULT_BASE_URL, ConfigError, Settings, load_settings
 from mini_coding.context_window import CompactionError
 from mini_coding.paths import latest_session_path, new_session_path
@@ -47,6 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="disable automatic context compaction",
     )
     parser.add_argument("--no-session", action="store_true", help="do not persist messages")
+    parser.add_argument("--no-retry", action="store_true", help="disable provider retries")
     parser.add_argument("--version", action="version", version=f"mini-agent {__version__}")
     return parser
 
@@ -61,6 +63,7 @@ def _default_provider(settings: Settings) -> ModelProvider:
         api_key=settings.api_key,
         base_url=settings.base_url,
         model=settings.model,
+        retry=RetryPolicy(max_attempts=settings.retry_max_attempts),
     )
 
 
@@ -126,6 +129,13 @@ async def _repl(session: CodingSession, renderer: Renderer) -> int:
         if line == "/compact":
             await _run_compact(session, renderer)
             continue
+        if line == "/usage":
+            total = session.tracker.total
+            renderer.console.print(
+                f"[dim]usage: in={total.input_tokens} out={total.output_tokens} "
+                f"total={total.total} turns={session.tracker.turns}[/]"
+            )
+            continue
         await _run_prompt(session, line, renderer)
 
 
@@ -144,6 +154,7 @@ async def _amain(
             max_turns=args.max_turns,
             context_limit=args.context_limit,
             compaction_enabled=not args.no_compact,
+            retry_max_attempts=1 if args.no_retry else None,
         )
         factory = provider_factory or _default_provider
         provider = factory(settings)
