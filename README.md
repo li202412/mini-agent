@@ -605,12 +605,12 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 
 ## 发布
 
-仓库地址：<https://github.com/li202412/mini-agent>。`0.7.0` 已合并进 `main`；`0.8.0` 变更（Docker 沙箱后端、锚定上下文核算与溢出恢复、计时/定价/缓存亲和、错误归因、根 `AGENTS.md` 与事件契约测试）在当前分支完成但**尚未**打 tag / Release / 发 PyPI，后续手动步骤：
+仓库地址：<https://github.com/li202412/mini-agent>。`0.8.0` 已发布；`0.9.0` 变更（Docker 真机验证与可选集成测试、评测改走 `CodingSession`、消融/重复性 runner 与真实消融基线、mid-loop 压缩钩子与并行工具可测、`safe_split_index` 修复）已随 tag `v0.9.0` / GitHub Release 发布，PyPI 仍待 trusted publisher 配置。后续发布手动步骤：
 
 1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件（CI 会校验两者一致）。
 2. 更新 `CHANGELOG.md`，提交变更。
 3. 在 PyPI 配置 trusted publishing：owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`。
-4. 打 tag 并推送：`git tag v0.8.0 && git push origin v0.8.0`。
+4. 打 tag 并推送：`git tag v0.9.0 && git push origin v0.9.0`。
 5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）三者一致，再构建并通过 PyPI trusted publishing 发布。
 6. 发布完成后验证 `uv tool install mini-agent` 与 `mini --version`。
 
@@ -643,8 +643,8 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 - [x] 0.8.0 已发布（tag v0.8.0 + GitHub Release；PyPI 待 trusted publisher 配置）
 - [x] 评测升级为决策证据：15 任务、评测改走 `CodingSession`、消融/重复性 runner 与真实消融基线（reasoner 2.9× 成本且 80% 通过率）、手动 `Real-model evals` workflow
 - [x] 让压缩/并行工具消融可测：内核 `before_turn` 钩子 + mid-loop 压缩、并行工具任务与专项消融（并行 4.29s vs 串行 7.89s）、修复 `safe_split_index` 并行结果拆分 bug
-- [ ] 若继续演进：Anthropic 原生 Provider、发布 0.9.0 与 PyPI 首发
-- [ ] 若继续演进：可选的 Anthropic 原生 Provider、容器化受限执行后端、真实 tokenizer 与成本统计
+- [x] 0.9.0 已发布（tag v0.9.0 + GitHub Release；PyPI 待 trusted publisher 配置）：Docker 真机验证、评测走 `CodingSession`、消融 runner、mid-loop 压缩钩子、并行工具可测、`safe_split_index` 修复
+- [ ] 若继续演进：Anthropic 原生 Provider、收尾机制（减少 `max_turns` 失败）、真实 tokenizer 与成本统计、PyPI 首发
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构

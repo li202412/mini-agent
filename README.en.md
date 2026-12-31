@@ -605,12 +605,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for collaboration conventions, [SECURITY.
 
 ## Release
 
-Repository: <https://github.com/li202412/mini-agent>. `0.7.0` is merged into `main`; the `0.8.0` changes (Docker sandbox backend, anchored context accounting and overflow recovery, timing/pricing/cache affinity, error attribution, root `AGENTS.md` and event contract tests) are on the current branch but have **not** been tagged, released, or published to PyPI yet. Manual steps:
+Repository: <https://github.com/li202412/mini-agent>. `0.8.0` is released; the `0.9.0` changes (real Docker verification and opt-in integration tests, `CodingSession`-based evals, ablation/repeatability runner and real ablation baselines, mid-loop compaction hook and measurable parallel tools, `safe_split_index` fix) are released as tag `v0.9.0` / GitHub Release, while PyPI still awaits trusted-publisher setup. Manual steps:
 
 1. Sync versions: `project.version` in `pyproject.toml` and `__version__` in `src/mini_agent/__init__.py`, then run `uv lock` (CI checks both match).
 2. Update `CHANGELOG.md` and commit.
 3. Configure PyPI trusted publishing: owner `li202412`, repo `mini-agent`, workflow `publish.yml`, environment `pypi`.
-4. Tag and push: `git tag v0.8.0 && git push origin v0.8.0`.
+4. Tag and push: `git tag v0.9.0 && git push origin v0.9.0`.
 5. Create a GitHub Release for the tag; `publish.yml` triggers only on `release: published` and verifies `pyproject.toml`, `__version__`, and the tag (without `v`) all match before building and publishing via PyPI trusted publishing.
 6. After publishing, verify with `uv tool install mini-agent` and `mini --version`.
 
@@ -643,7 +643,8 @@ Repository: <https://github.com/li202412/mini-agent>. `0.7.0` is merged into `ma
 - [x] 0.8.0 released (tag v0.8.0 + GitHub Release; PyPI still pending trusted-publisher setup)
 - [x] Evals as decision evidence: 15 tasks, evals run through `CodingSession`, ablation/repeat runner and real ablation baseline (reasoner 2.9× cost at 80% pass rate), manual `Real-model evals` workflow
 - [x] Make compaction/parallel ablations measurable: kernel `before_turn` hook + mid-loop compaction, parallel tool task and focused ablation (parallel 4.29s vs sequential 7.89s), fix for `safe_split_index` orphaning parallel results
-- [ ] Next: native Anthropic provider, 0.9.0 and first PyPI release
+- [x] 0.9.0 released (tag v0.9.0 + GitHub Release; PyPI pending trusted-publisher setup): real Docker verification, `CodingSession`-based evals, ablation runner, mid-loop compaction hook, measurable parallel tools, `safe_split_index` fix
+- [ ] Next: native Anthropic provider, wrap-up to reduce `max_turns` failures, real tokenizer/cost accounting, first PyPI release
 - [ ] Optional next steps: native Anthropic provider, containerised exec backend, real tokenizer and cost accounting
 - [ ] TUI / JSONL RPC / plugin system (explicit non-goals, revisit on demand)
 

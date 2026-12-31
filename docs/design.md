@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.8.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.9.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 核心决策速查（讲解顺序）
 
@@ -249,7 +249,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **契约与规范**：`tests/test_event_contract.py` 钉住全部事件字段、默认值与消息线格式；根 `AGENTS.md` 写清三层边界、命令、测试/文档预期；真实模型基线重跑为 13/13（$0.0305），并如实记录上一轮 12/13 的 max_turns 波动（随后扩到 15 任务后单次 13/15，见第 25 节）
 - **真实 Docker 验证**：本机 Docker 29.8.0 上实测（Docker Hub 直连超时，经镜像源拉取 `python:3.12-alpine` 并本地 tag，`Python 3.12.16`；另用本地 Ubuntu 镜像交叉验证一致）：容器写宿主机工作区可见；cgroup v2 读出 `memory.max=536870912`、`pids.max=256`、`cpu.max=100000 100000`；网络仅 `lo` 且 `/dev/tcp` 被拒；`exit 7` 透传；`sleep 30` 超时 2.7s 回收、取消 2.0s 回收且 `docker ps -a` 无 `mini-sandbox-*` 残留；真实模型 3 轮完成「写脚本→容器内 `sh` 执行」。默认镜像下可复现测试：`MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py`（4 passed in 6.21s）；真实模型 3 轮完成「写 `hello.py` → 容器内 `python hello.py` → 输出 `hello from python sandbox`」，`mini doctor` 报 `sandbox: ok docker image=python:3.12-alpine`。未覆盖：容器内 root 映射与不同宿主机卷权限差异、Docker daemon 被攻破的威胁模型
 
-### 25. 评测升级为决策证据（0.8.x）
+### 25. 评测升级为决策证据（0.9.x）
 
 - **评测改走真实装配路径**：此前 `run_task` 直接构造裸 `AgentHarness`，与 CLI 的 `CodingSession` 差异很大（审批、工具装配、压缩、溢出恢复都不经过）。现在 `run_task` 用 `CodingSession.create(..., load_resources=False, enable_mcp=False)`：保留工具/审批/压缩/溢出恢复路径，同时隔离用户的 Skills、AGENTS.md 和 MCP 配置，保证评测可复现。`CodingSession.create` 为此新增 `load_resources` / `enable_mcp` 两个关键字参数
 - **`EvalOptions`**：每个任务的会话设置（`compaction_enabled`、`parallel_tool_calls`、`context_limit`、`compact_threshold`）可被消融变体覆盖；`mini eval` 行为不变（默认仍为 `compaction_enabled=False`）
@@ -261,7 +261,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
   - `no-compaction` / `aggressive-compaction` / `sequential-tools` 与 baseline 差异均在噪声内：并非证明压缩/并行无效，而是当前评测测不到——任务是单 prompt 约 5 轮结束，主动压缩只在每次 `prompt()` 开始前检查、不在工具轮之间触发；任务也很少诱发并行工具调用。这份阴性结果被如实记录，并把「mid-loop 压缩钩子 + 更长多轮/并行诱发任务」列为下一步
 - **手动真实模型 workflow**：`.github/workflows/eval-real.yml`（`workflow_dispatch`，`mode=eval|ablation`；`DEEPSEEK_API_KEY` secret 缺失时输出 notice 并跳过，结果上传 artifact），保持离线 CI 不依赖密钥
 
-### 26. mid-loop 压缩钩子与并行工具调用可测化（0.8.x）
+### 26. mid-loop 压缩钩子与并行工具调用可测化（0.9.x）
 
 - **内核 `before_turn` 钩子**：`run_agent_loop` / `AgentHarnessConfig` 新增 `before_turn: Callable[[int], AsyncIterator[AgentEvent]]`，在第 N 轮（1-based）调用 provider 之前异步产出事件。内核不懂压缩，只负责转发事件；`CodingSession` 在 `__init__` 里把自己的 `_before_turn` 绑上去
 - **`CodingSession._before_turn`**：`turn <= 1` 直接返回（首轮由 `prompt()` 开始前的检查覆盖）；之后用与首轮相同的 `needs_compaction(..., anchor=self._anchor)` 判断，命中则 `yield CompactionStarted` → `await compact_history` → `_apply_compaction` → `yield CompactionFinished`。压缩摘要的 usage 累积到 `_pending_compaction_usage`，并入下一次 `TurnFinished` 展示并计入 tracker；若流被取消在 finally 里补记。摘要失败时 `yield AgentError("compaction failed: ...")` 后继续跑（与首轮压缩失败语义一致）
