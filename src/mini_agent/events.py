@@ -44,6 +44,20 @@ class CompactionFinished:
 
 
 @dataclass(frozen=True, slots=True)
+class SubagentStarted:
+    agent: str
+    task: str
+
+
+@dataclass(frozen=True, slots=True)
+class SubagentFinished:
+    agent: str
+    ok: bool
+    summary: str
+    turns: int
+
+
+@dataclass(frozen=True, slots=True)
 class AgentError:
     message: str
 
@@ -67,6 +81,8 @@ AgentEvent = (
     | TurnFinished
     | CompactionStarted
     | CompactionFinished
+    | SubagentStarted
+    | SubagentFinished
     | AgentError
     | AgentFinished
 )

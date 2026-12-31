@@ -136,13 +136,23 @@ async def run_agent_loop(
                 )
             else:
                 yield ToolStarted(call)
-                result = await _execute_tool(
+                result = ToolResultMessage(
+                    tool_call_id=call.id,
+                    name=call.name,
+                    content="Tool produced no result.",
+                    is_error=True,
+                )
+                async for item in _execute_tool(
                     call,
                     tools=tools,
                     workspace=workspace,
                     cancel=cancel,
                     before_tool_call=before_tool_call,
-                )
+                ):
+                    if isinstance(item, ToolResultMessage):
+                        result = item
+                    else:
+                        yield item
             record(result)
             yield ToolFinished(call=call, result=result)
 
@@ -161,15 +171,17 @@ async def _execute_tool(
     workspace: Path,
     cancel: CancelToken,
     before_tool_call: BeforeToolCall | None,
-) -> ToolResultMessage:
+) -> AsyncIterator[AgentEvent | ToolResultMessage]:
+    """Run one tool, yielding any events it emits before its final result."""
     tool = tools.get(call.name)
     if tool is None:
-        return ToolResultMessage(
+        yield ToolResultMessage(
             tool_call_id=call.id,
             name=call.name,
             content=f"Unknown tool: {call.name}",
             is_error=True,
         )
+        return
 
     if before_tool_call is not None:
         try:
@@ -177,32 +189,57 @@ async def _execute_tool(
         except Exception as exc:  # noqa: BLE001 - a failing hook must not crash the loop
             reason = f"Tool call rejected: {exc}"
         if reason:
-            return ToolResultMessage(
+            yield ToolResultMessage(
                 tool_call_id=call.id,
                 name=call.name,
                 content=reason,
                 is_error=True,
             )
+            return
 
-    ctx = ToolContext(workspace=workspace, cancel=cancel)
+    queue: asyncio.Queue[AgentEvent] = asyncio.Queue()
+
+    def emit(event: AgentEvent) -> None:
+        queue.put_nowait(event)
+
+    ctx = ToolContext(workspace=workspace, cancel=cancel, emit=emit)
     task = asyncio.create_task(tool.run(call.arguments, ctx))
     cancel_wait = asyncio.create_task(cancel.wait())
+    result: AgentToolResult | None = None
     try:
-        done, pending = await asyncio.wait({task, cancel_wait}, return_when=asyncio.FIRST_COMPLETED)
-        for pending_task in pending:
-            pending_task.cancel()
-        if pending:
-            await asyncio.gather(*pending, return_exceptions=True)
-        if task in done:
-            result = task.result()
+        while not task.done() and not cancel_wait.done():
+            getter = asyncio.create_task(queue.get())
+            done, _ = await asyncio.wait(
+                {task, cancel_wait, getter}, return_when=asyncio.FIRST_COMPLETED
+            )
+            if getter in done:
+                yield getter.result()
+            else:
+                getter.cancel()
+                await asyncio.gather(getter, return_exceptions=True)
+
+        while not queue.empty():
+            yield queue.get_nowait()
+
+        if task.done() and not task.cancelled():
+            try:
+                result = task.result()
+            except Exception as exc:  # noqa: BLE001 - tool failures go back to the model
+                result = AgentToolResult(content=f"Tool error: {exc}", is_error=True)
         else:
+            if not task.done():
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
             result = AgentToolResult(content="Cancelled by user.", is_error=True)
-    except Exception as exc:  # noqa: BLE001 - tool failures go back to the model
-        result = AgentToolResult(content=f"Tool error: {exc}", is_error=True)
     finally:
         if not cancel_wait.done():
             cancel_wait.cancel()
-    return ToolResultMessage(
+            await asyncio.gather(cancel_wait, return_exceptions=True)
+        if not task.done():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+
+    yield ToolResultMessage(
         tool_call_id=call.id,
         name=call.name,
         content=result.content,

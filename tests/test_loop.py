@@ -8,6 +8,7 @@ from mini_agent.events import (
     AgentError,
     AgentEvent,
     AgentFinished,
+    SubagentStarted,
     ToolFinished,
     ToolStarted,
 )
@@ -246,6 +247,41 @@ async def test_cancelling_during_tool_call_yields_cancelled_result(tmp_path: Pat
     assert "Cancelled" in finished.result.content
     assert isinstance(events[-1], AgentFinished)
     assert events[-1].stop_reason == "cancelled"
+
+
+async def test_tool_emitted_events_are_forwarded(tmp_path: Path) -> None:
+    class EmittingTool:
+        name = "emit"
+        description = "emit an event"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            if ctx.emit is not None:
+                ctx.emit(SubagentStarted(agent="explore", task="hi"))
+            return AgentToolResult("done")
+
+    provider = FakeProvider(
+        script=[
+            [_tool_call("c1", "emit", {}), ProviderDone("tool_calls")],
+            [TextDelta("ok"), ProviderDone()],
+        ]
+    )
+    history: list[Message] = [UserMessage(content="go")]
+    events = [
+        event
+        async for event in run_agent_loop(
+            provider=provider,
+            messages=history,
+            system_prompt="",
+            tools=ToolRegistry([EmittingTool()]),
+            workspace=tmp_path,
+            max_turns=3,
+            cancel=CancelToken(),
+        )
+    ]
+
+    kinds = [type(event) for event in events]
+    assert kinds.index(ToolStarted) < kinds.index(SubagentStarted) < kinds.index(ToolFinished)
 
 
 def test_repair_tool_history_inserts_missing_results_and_drops_orphans() -> None:

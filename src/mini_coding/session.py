@@ -39,6 +39,7 @@ from mini_coding.resources import (
     discover_skills,
     skill_index_entries,
 )
+from mini_coding.subagent import SubagentTool
 from mini_coding.system_prompt import PromptResources, build_system_prompt, discover_agents_md
 from mini_coding.tools import create_coding_tools
 from mini_coding.trust import TrustStore
@@ -115,7 +116,17 @@ class CodingSession:
         if storage is not None:
             _repair_storage(storage)
             history = storage.messages()
+        if approver is None and settings.approval_mode != "auto":
+            approver = make_approver(Console(), settings.approval_mode, interactive=interactive)
+        before_tool_call = make_before_tool_call(approver, workspace=settings.workspace)
         tools = create_coding_tools()
+        tools.register(
+            SubagentTool(
+                provider=provider,
+                settings=settings,
+                before_tool_call=before_tool_call,
+            )
+        )
         trusted = TrustStore().is_trusted(settings.workspace)
         agents_md = (
             discover_agents_md(settings.workspace, include_project=trusted)
@@ -128,8 +139,6 @@ class CodingSession:
             agents_md=agents_md,
             skills=skill_index_entries(skills, settings.workspace),
         )
-        if approver is None and settings.approval_mode != "auto":
-            approver = make_approver(Console(), settings.approval_mode, interactive=interactive)
         harness = AgentHarness(
             AgentHarnessConfig(
                 provider=provider,
@@ -138,7 +147,7 @@ class CodingSession:
                 workspace=settings.workspace,
                 max_turns=settings.max_turns,
                 on_message=storage.append_message if storage is not None else None,
-                before_tool_call=make_before_tool_call(approver, workspace=settings.workspace),
+                before_tool_call=before_tool_call,
             ),
             messages=history,
         )

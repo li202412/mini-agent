@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
 from mini_agent.cancel import CancelToken
+from mini_agent.events import AgentEvent
 
 
 @dataclass(frozen=True, slots=True)
@@ -16,6 +17,7 @@ class ToolContext:
 
     workspace: Path
     cancel: CancelToken
+    emit: Callable[[AgentEvent], None] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +41,9 @@ class ToolRegistry:
 
     def __init__(self, tools: Iterable[AgentTool]) -> None:
         self._tools: dict[str, AgentTool] = {tool.name: tool for tool in tools}
+
+    def register(self, tool: AgentTool) -> None:
+        self._tools[tool.name] = tool
 
     def get(self, name: str) -> AgentTool | None:
         return self._tools.get(name)

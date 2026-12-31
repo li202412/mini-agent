@@ -23,6 +23,14 @@ def sessions_dir() -> Path:
     return mini_home() / "sessions"
 
 
+def subagents_dir() -> Path:
+    return sessions_dir() / "subagents"
+
+
+def new_subagent_session_path() -> Path:
+    return subagents_dir() / f"{uuid4().hex[:8]}.jsonl"
+
+
 def session_paths() -> list[Path]:
     """List saved session files, most recently modified first."""
     directory = sessions_dir()

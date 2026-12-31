@@ -15,6 +15,8 @@ from mini_agent.events import (
     AssistantMessageDone,
     CompactionFinished,
     CompactionStarted,
+    SubagentFinished,
+    SubagentStarted,
     ToolFinished,
     ToolStarted,
     TurnFinished,
@@ -97,6 +99,21 @@ class Renderer:
             self.console.print(
                 f"[dim]compacted context: {event.tokens_before} -> {event.tokens_after} tokens "
                 f"({event.removed} messages summarized)[/]"
+            )
+        elif isinstance(event, SubagentStarted):
+            self._end_line()
+            self.console.print(
+                f"[bold magenta]subagent[/] [bold]{escape(event.agent)}[/] "
+                f"{escape(event.task[:160])}"
+            )
+        elif isinstance(event, SubagentFinished):
+            self._end_line()
+            status = "done" if event.ok else "failed"
+            color = "green" if event.ok else "red"
+            preview = " ".join(event.summary.split())[:160]
+            self.console.print(
+                f"[{color}]subagent {escape(event.agent)} {status}[/] "
+                f"({event.turns} turns) {escape(preview)}"
             )
         elif isinstance(event, AgentError):
             self._end_line()
