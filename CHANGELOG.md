@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- `tests/test_docker_integration.py`: opt-in real-container tests (skipped unless `MINI_TEST_DOCKER=1`; override the image with `MINI_TEST_DOCKER_IMAGE`) covering workspace writes, cgroup limits, network isolation, exit-code propagation, and timeout/cancel container cleanup.
+- README/README.en Docker sandbox verification record and `docs/design.md` notes from a real Docker 29.8.0 run (local Ubuntu image override; default `python:3.12-alpine` pull still unverified on restricted networks).
+
 ## [0.8.0] - 2026-12-31
 
 ### Added

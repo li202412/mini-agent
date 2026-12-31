@@ -388,6 +388,29 @@ Session files are append-only JSONL; every v2 entry has `id`, `parent_id`, `kind
 - The summary request reuses the same provider; the result is placed at the start of history as a user summary message and a `compaction` entry is appended to the session tree
 - A failed summary request only emits `AgentError` and does not end the conversation
 
+## Docker sandbox verification
+
+Recorded on 2026-12-31 against a real Docker 29.8.0 (Linux engine) daemon. Docker Hub was not reachable from this machine, so the run overrides `sandbox_image = "mcr.microsoft.com/dotnet/runtime:10.0"` (Ubuntu 24.04 with `/bin/sh`, `bash`, `sleep`); pulling/running the default `python:3.12-alpine` image still needs to be checked on a network with Docker Hub access.
+
+| Check | Measured result |
+| --- | --- |
+| Writing the workspace from the container | `printf data > inside.txt` succeeded; the host read `data` from the workspace |
+| Resource limits | cgroup v2: `memory.max=536870912` (512m), `pids.max=256`, `cpu.max=100000 100000` (1 CPU) |
+| Network isolation | `/sys/class/net` lists only `lo`; `bash -c 'echo > /dev/tcp/1.1.1.1/53'` is rejected |
+| Exit code propagation | `exit 7` → `exit_code=7` |
+| Timeout cleanup | `sleep 30` with `timeout=2` returned `timed_out=True` in 2.7s; no `mini-sandbox-*` containers left in `docker ps -a` |
+| Cancel cleanup | Task cancelled after 1.5s, container reaped within 2.0s, no leftovers |
+| `mini doctor` | `sandbox: ok docker image=mcr.microsoft.com/dotnet/runtime:10.0` |
+| Real model + sandbox | deepseek-chat in 3 turns: `write hello.sh` (host) → `sh hello.sh` inside the container → output `hello-from-sandbox`, with TTFT/speed/cost rendered normally |
+
+Reproducible integration test (skipped by default, does not affect the offline gate):
+
+```bash
+MINI_TEST_DOCKER=1 MINI_TEST_DOCKER_IMAGE=mcr.microsoft.com/dotnet/runtime:10.0 \
+  uv run pytest -q tests/test_docker_integration.py
+# 4 passed in 5.87s
+```
+
 ## Evals
 
 13 built-in tasks (`src/mini_coding/evals/tasks/*.toml`). The 10 core tasks cover: fix off-by-one, create a config file, cross-file rename, fix tests so `python -m pytest` passes, add and use a function across files, grep/glob search and report, fix empty-input/zero boundary cases, remove an unused function, create a module from tests, and fix a cross-package import. Three harder multi-file tasks use behaviour-level checks only:
@@ -636,7 +659,8 @@ mini-agent/
 │   ├── test_sandbox.py        # Docker sandbox args/timeout/cancel reaping, config and doctor
 │   ├── test_context_recovery.py  # anchored accounting, overflow compact-retry, session cache key
 │   ├── test_observability.py  # timing, pricing, cache affinity, provider error attribution
-│   └── test_event_contract.py # event and message wire contract
+│   ├── test_event_contract.py # event and message wire contract
+│   └── test_docker_integration.py # opt-in real Docker integration tests (MINI_TEST_DOCKER=1)
 ├── scripts/
 │   └── render_demo.py         # real CLI + local mock model → docs/demo.svg
 ├── docs/
