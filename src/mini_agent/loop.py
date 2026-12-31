@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from mini_agent.events import (
 from mini_agent.messages import (
     AssistantMessage,
     Message,
+    ResponseTiming,
     ToolCall,
     ToolResultMessage,
 )
@@ -50,6 +52,7 @@ async def run_agent_loop(
     on_message: Callable[[Message], None] | None = None,
     before_tool_call: BeforeToolCall | None = None,
     parallel_tool_calls: bool = True,
+    cache_key: str | None = None,
 ) -> AsyncIterator[AgentEvent]:
     """Run the model/tool loop for the current conversation state.
 
@@ -80,19 +83,28 @@ async def run_agent_loop(
         tool_calls: list[ToolCall] = []
         usage: Usage | None = None
         finish_reason: str | None = None
+        started = time.monotonic()
+        first_output_at: float | None = None
         try:
             async for event in provider.stream(
                 messages,
                 system_prompt=system_prompt,
                 tools=tools.schemas(),
                 cancel=cancel,
+                cache_key=cache_key,
             ):
                 if isinstance(event, TextDelta):
+                    if first_output_at is None:
+                        first_output_at = time.monotonic()
                     text_parts.append(event.text)
                     yield event
                 elif isinstance(event, ThinkingDelta):
+                    if first_output_at is None:
+                        first_output_at = time.monotonic()
                     yield event
                 elif isinstance(event, ToolCallReady):
+                    if first_output_at is None:
+                        first_output_at = time.monotonic()
                     tool_calls.append(event.tool_call)
                 elif isinstance(event, ProviderDone):
                     if event.usage is not None:
@@ -100,20 +112,23 @@ async def run_agent_loop(
                     finish_reason = event.finish_reason
                     continue
         except ProviderError as exc:
-            yield AgentError(str(exc))
+            yield AgentError(str(exc), kind=_provider_error_kind(exc))
             yield AgentFinished("error")
             return
+        timing = _response_timing(started, first_output_at)
 
         if cancel.cancelled:
             partial = "".join(text_parts)
             if partial:
-                message = AssistantMessage(content=partial)
+                message = AssistantMessage(content=partial, timing=timing)
                 record(message)
                 yield AssistantMessageDone(message)
             yield AgentFinished("cancelled")
             return
 
-        assistant = AssistantMessage(content="".join(text_parts), tool_calls=tool_calls)
+        assistant = AssistantMessage(
+            content="".join(text_parts), tool_calls=tool_calls, timing=timing
+        )
         record(assistant)
         yield AssistantMessageDone(assistant)
 
@@ -152,6 +167,21 @@ async def run_agent_loop(
             return
 
     yield AgentFinished("max_turns")
+
+
+def _response_timing(started: float, first_output_at: float | None) -> ResponseTiming:
+    """Wall-clock timing of one provider response: time to first output and total."""
+    finished = time.monotonic()
+    first = finished if first_output_at is None else first_output_at
+    return ResponseTiming(
+        time_to_first_output_ms=max(0, round((first - started) * 1000)),
+        total_duration_ms=max(0, round((finished - started) * 1000)),
+    )
+
+
+def _provider_error_kind(exc: ProviderError) -> str | None:
+    kind = getattr(exc, "kind", None)
+    return kind if isinstance(kind, str) else None
 
 
 async def _prepare_tool_call(

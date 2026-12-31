@@ -7,7 +7,7 @@ import json
 import sys
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +19,7 @@ from mini_agent.events import AgentError, AgentFinished, TurnFinished
 from mini_agent.harness import AgentHarness, AgentHarnessConfig
 from mini_agent.provider import ModelProvider
 from mini_agent.usage import Usage
+from mini_ai.pricing import ModelPrice, cost_for_usage
 from mini_coding.config import Settings
 from mini_coding.evals.models import (
     CheckResult,
@@ -43,6 +44,7 @@ async def run_task(
     provider: ModelProvider,
     *,
     timeout: float | None = None,
+    prices: Mapping[str, ModelPrice] | None = None,
 ) -> EvalResult:
     """Run one task in a fresh temporary workspace and check its outcome."""
     with tempfile.TemporaryDirectory(prefix=f"mini-eval-{task.id}-") as temp_dir:
@@ -89,6 +91,12 @@ async def run_task(
         duration = time.perf_counter() - started
         checks = await check_workspace(workspace, task.checks)
         passed = error is None and stop_reason == "completed" and all(c.passed for c in checks)
+        model_name = getattr(provider, "model", None)
+        cost = (
+            cost_for_usage(model_name, usage, prices)
+            if isinstance(model_name, str) and model_name
+            else None
+        )
         return EvalResult(
             task_id=task.id,
             passed=passed,
@@ -98,6 +106,7 @@ async def run_task(
             usage=usage,
             duration_seconds=duration,
             error=error,
+            cost_usd=round(cost, 6) if cost is not None else None,
         )
 
 
@@ -106,9 +115,10 @@ async def run_eval(
     provider: ModelProvider,
     *,
     timeout: float | None = None,
+    prices: Mapping[str, ModelPrice] | None = None,
 ) -> list[EvalResult]:
     """Run tasks sequentially and return their results in order."""
-    return [await run_task(task, provider, timeout=timeout) for task in tasks]
+    return [await run_task(task, provider, timeout=timeout, prices=prices) for task in tasks]
 
 
 def render_report(results: Sequence[EvalResult], console: Console | None = None) -> None:
@@ -120,6 +130,7 @@ def render_report(results: Sequence[EvalResult], console: Console | None = None)
     table.add_column("turns", justify="right")
     table.add_column("tokens", justify="right")
     table.add_column("time", justify="right")
+    table.add_column("cost", justify="right")
     table.add_column("details")
     for result in results:
         status = "[green]passed[/]" if result.passed else "[red]failed[/]"
@@ -134,15 +145,20 @@ def render_report(results: Sequence[EvalResult], console: Console | None = None)
             str(result.turns),
             str(result.usage.total),
             f"{result.duration_seconds:.2f}s",
+            f"${result.cost_usd:.4f}" if result.cost_usd is not None else "-",
             escape(details[:DETAIL_PREVIEW_CHARS]) if details else "-",
         )
     target.print(table)
     passed = sum(1 for result in results if result.passed)
     total_tokens = sum(result.usage.total for result in results)
     total_time = sum(result.duration_seconds for result in results)
-    target.print(
+    summary = (
         f"[bold]{passed}/{len(results)} passed[/]  tokens={total_tokens}  time={total_time:.2f}s"
     )
+    costs = [result.cost_usd for result in results if result.cost_usd is not None]
+    if costs:
+        summary += f"  cost=${sum(costs):.4f}"
+    target.print(summary)
 
 
 def results_to_json(results: Sequence[EvalResult]) -> str:
@@ -159,6 +175,7 @@ def results_to_json(results: Sequence[EvalResult]) -> str:
                 "total": result.usage.total,
             },
             "duration_seconds": round(result.duration_seconds, 3),
+            "cost_usd": result.cost_usd,
             "error": result.error,
             "checks": [
                 {"description": check.description, "passed": check.passed, "detail": check.detail}
@@ -190,6 +207,11 @@ def _parse_result(where: str, item: dict[str, Any]) -> EvalResult:
     error = item.get("error")
     if error is not None and not isinstance(error, str):
         raise ValueError(f"{where}: error must be a string or null")
+    raw_cost = item.get("cost_usd")
+    if raw_cost is not None and (
+        isinstance(raw_cost, bool) or not isinstance(raw_cost, (int, float))
+    ):
+        raise ValueError(f"{where}: cost_usd must be a number or null")
     raw_usage = item.get("usage")
     if not isinstance(raw_usage, dict):
         raise ValueError(f"{where}: usage must be an object")
@@ -219,6 +241,7 @@ def _parse_result(where: str, item: dict[str, Any]) -> EvalResult:
         ),
         duration_seconds=_require_number(item, "duration_seconds", where),
         error=error,
+        cost_usd=float(raw_cost) if raw_cost is not None else None,
     )
 
 

@@ -7,6 +7,7 @@ import pytest
 
 from mini_agent.cancel import CancelToken
 from mini_agent.tools import ToolContext
+from mini_coding import sandbox as sandbox_module
 from mini_coding import tools as tools_module
 from mini_coding.tools import (
     BashTool,
@@ -120,7 +121,7 @@ async def test_edit_requires_unique_match_unless_replace_all(tmp_path: Path) -> 
 
 
 def test_resolve_shell_uses_sh_on_posix() -> None:
-    shell = tools_module.resolve_shell("Linux")
+    shell = sandbox_module.resolve_shell("Linux")
     assert shell.executable == "/bin/sh"
     assert shell.args == ("-c",)
     assert not shell.powershell
@@ -128,11 +129,11 @@ def test_resolve_shell_uses_sh_on_posix() -> None:
 
 def test_resolve_shell_prefers_pwsh_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        tools_module.shutil,  # type: ignore[attr-defined]
+        sandbox_module.shutil,
         "which",
         lambda name: r"C:\pwsh.exe" if name == "pwsh" else None,
     )
-    shell = tools_module.resolve_shell("Windows")
+    shell = sandbox_module.resolve_shell("Windows")
     assert shell.executable == r"C:\pwsh.exe"
     assert shell.powershell
     assert "-NoProfile" in shell.args
@@ -141,39 +142,39 @@ def test_resolve_shell_prefers_pwsh_on_windows(monkeypatch: pytest.MonkeyPatch) 
 
 def test_resolve_shell_falls_back_to_windows_powershell(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        tools_module.shutil,  # type: ignore[attr-defined]
+        sandbox_module.shutil,
         "which",
         lambda name: r"C:\powershell.exe" if name == "powershell" else None,
     )
-    shell = tools_module.resolve_shell("Windows")
+    shell = sandbox_module.resolve_shell("Windows")
     assert shell.executable == r"C:\powershell.exe"
     assert shell.powershell
     assert shell.description == "Windows PowerShell"
 
 
 def test_resolve_shell_falls_back_to_cmd_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(tools_module.shutil, "which", lambda name: None)  # type: ignore[attr-defined]
+    monkeypatch.setattr(sandbox_module.shutil, "which", lambda name: None)
     monkeypatch.setenv("COMSPEC", r"C:\Windows\System32\cmd.exe")
-    shell = tools_module.resolve_shell("Windows")
+    shell = sandbox_module.resolve_shell("Windows")
     assert shell.executable == r"C:\Windows\System32\cmd.exe"
     assert shell.args == ("/d", "/c")
     assert not shell.powershell
 
 
 def test_build_shell_command_wraps_powershell_commands() -> None:
-    shell = tools_module.ShellSpec("pwsh", ("-Command",), "PowerShell 7 (pwsh)", powershell=True)
-    quoted = tools_module.build_shell_command('"python" -m pytest', shell)
-    assert quoted.startswith(tools_module.POWERSHELL_PRELUDE)
+    shell = sandbox_module.ShellSpec("pwsh", ("-Command",), "PowerShell 7 (pwsh)", powershell=True)
+    quoted = sandbox_module.build_shell_command('"python" -m pytest', shell)
+    assert quoted.startswith(sandbox_module.POWERSHELL_PRELUDE)
     assert '\n& "python" -m pytest\n' in quoted
-    assert quoted.endswith(tools_module.POWERSHELL_EPILOGUE)
+    assert quoted.endswith(sandbox_module.POWERSHELL_EPILOGUE)
 
-    plain = tools_module.build_shell_command("echo hi", shell)
+    plain = sandbox_module.build_shell_command("echo hi", shell)
     assert "\necho hi\n" in plain
 
 
 def test_build_shell_command_leaves_other_shells_untouched() -> None:
-    shell = tools_module.resolve_shell("Linux")
-    assert tools_module.build_shell_command("echo hi && echo bye", shell) == "echo hi && echo bye"
+    shell = sandbox_module.resolve_shell("Linux")
+    assert sandbox_module.build_shell_command("echo hi && echo bye", shell) == "echo hi && echo bye"
 
 
 def test_bash_tool_description_names_resolved_shell(monkeypatch: pytest.MonkeyPatch) -> None:

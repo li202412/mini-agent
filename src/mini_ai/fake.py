@@ -26,9 +26,15 @@ class FakeProvider:
         system_prompt: str,
         tools: list[dict[str, Any]],
         cancel: CancelToken,
+        cache_key: str | None = None,
     ) -> AsyncIterator[ProviderEvent]:
         self.requests.append(
-            ProviderRequest(messages=list(messages), system_prompt=system_prompt, tools=tools)
+            ProviderRequest(
+                messages=list(messages),
+                system_prompt=system_prompt,
+                tools=tools,
+                cache_key=cache_key,
+            )
         )
         batch = list(self.script.pop(0)) if self.script else [ProviderDone()]
         for event in batch:

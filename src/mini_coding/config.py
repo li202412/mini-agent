@@ -9,9 +9,11 @@ from pathlib import Path
 from typing import cast
 
 from mini_ai.env import env_api_key, env_base_url, env_model
+from mini_ai.pricing import ModelPrice, model_context_limit
 from mini_coding.approvals import APPROVAL_MODES, ApprovalMode
 from mini_coding.config_file import ConfigError, load_config_file
 from mini_coding.policy import CommandPolicy
+from mini_coding.sandbox import DEFAULT_SANDBOX, DEFAULT_SANDBOX_IMAGE, SANDBOX_MODES
 
 __all__ = [
     "DEFAULT_BASE_URL",
@@ -21,6 +23,8 @@ __all__ = [
     "DEFAULT_MODEL",
     "DEFAULT_REQUEST_TIMEOUT",
     "DEFAULT_RETRY_MAX_ATTEMPTS",
+    "DEFAULT_SANDBOX",
+    "DEFAULT_SANDBOX_IMAGE",
     "DEFAULT_SYSTEM_PROMPT",
     "MIN_KEEP_TOKENS",
     "ConfigError",
@@ -63,6 +67,9 @@ class Settings:
     parallel_tool_calls: bool = True
     command_policy: CommandPolicy = field(default_factory=CommandPolicy)
     audit_log: bool = True
+    sandbox: str = DEFAULT_SANDBOX
+    sandbox_image: str = DEFAULT_SANDBOX_IMAGE
+    pricing: dict[str, ModelPrice] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         if self.max_turns < 1:
@@ -77,6 +84,10 @@ class Settings:
             raise ConfigError("retry_max_attempts must be at least 1")
         if self.request_timeout <= 0:
             raise ConfigError("request_timeout must be a positive number")
+        if self.sandbox not in SANDBOX_MODES:
+            raise ConfigError(f"invalid sandbox: {self.sandbox!r} (expected local or docker)")
+        if not self.sandbox_image.strip():
+            raise ConfigError("sandbox_image must be a non-empty string")
         if self.approval_mode not in APPROVAL_MODES:
             raise ConfigError(
                 f"invalid approval mode: {self.approval_mode!r} (expected ask, auto, or readonly)"
@@ -115,6 +126,7 @@ def load_settings(
     agents_md_enabled: bool | None = None,
     approval_mode: str | None = None,
     parallel_tool_calls: bool | None = None,
+    sandbox: str | None = None,
     env: Mapping[str, str] | None = None,
     config_path: Path | None = None,
 ) -> Settings:
@@ -167,13 +179,21 @@ def load_settings(
             resolved_parallel = file_config.parallel_tools
         else:
             resolved_parallel = True
+    resolved_sandbox = (
+        sandbox or _env_sandbox(environment) or file_config.sandbox or DEFAULT_SANDBOX
+    )
+    resolved_sandbox_image = file_config.sandbox_image or DEFAULT_SANDBOX_IMAGE
     return Settings(
         api_key=resolved_key,
         base_url=resolved_base,
         model=resolved_model,
         workspace=(workspace or Path.cwd()),
         max_turns=resolved_max_turns if resolved_max_turns is not None else DEFAULT_MAX_TURNS,
-        context_limit=resolved_limit if resolved_limit is not None else DEFAULT_CONTEXT_LIMIT,
+        context_limit=(
+            resolved_limit
+            if resolved_limit is not None
+            else model_context_limit(resolved_model) or DEFAULT_CONTEXT_LIMIT
+        ),
         compact_threshold=(
             file_config.compact_threshold
             if file_config.compact_threshold is not None
@@ -189,6 +209,9 @@ def load_settings(
         parallel_tool_calls=resolved_parallel,
         command_policy=file_config.policy,
         audit_log=file_config.audit_log if file_config.audit_log is not None else True,
+        sandbox=resolved_sandbox,
+        sandbox_image=resolved_sandbox_image,
+        pricing=file_config.pricing,
     )
 
 
@@ -202,6 +225,16 @@ def _env_request_timeout(environment: Mapping[str, str]) -> float | None:
         raise ConfigError(f"invalid MINI_REQUEST_TIMEOUT: {raw!r}") from exc
     if value <= 0:
         raise ConfigError(f"invalid MINI_REQUEST_TIMEOUT: {raw!r}")
+    return value
+
+
+def _env_sandbox(environment: Mapping[str, str]) -> str | None:
+    raw = environment.get("MINI_SANDBOX")
+    if not raw:
+        return None
+    value = raw.strip().lower()
+    if value not in SANDBOX_MODES:
+        raise ConfigError(f"invalid MINI_SANDBOX: {raw!r}")
     return value
 
 

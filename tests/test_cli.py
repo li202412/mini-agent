@@ -379,7 +379,7 @@ def test_repl_steers_running_prompt(
     monkeypatch.setattr("mini_coding.cli._stdin_is_interactive", lambda: True)
     monkeypatch.setattr(
         "mini_coding.session.create_coding_tools",
-        lambda: _slow_tools(0.2, tmp_path / "done.txt"),
+        lambda **_kwargs: _slow_tools(0.2, tmp_path / "done.txt"),
     )
     answers = iter(["go", "please focus", "quit"])
     monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
@@ -412,7 +412,7 @@ def test_repl_cancel_command_stops_running_prompt(
     monkeypatch.setattr("mini_coding.cli._stdin_is_interactive", lambda: True)
     monkeypatch.setattr(
         "mini_coding.session.create_coding_tools",
-        lambda: _slow_tools(None),
+        lambda **_kwargs: _slow_tools(None),
     )
     answers = iter(["go", "/cancel", "quit"])
     monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
@@ -444,7 +444,7 @@ def test_repl_eof_during_run_finishes_cleanly(
     monkeypatch.setattr("mini_coding.cli._stdin_is_interactive", lambda: True)
     monkeypatch.setattr(
         "mini_coding.session.create_coding_tools",
-        lambda: _slow_tools(0.05, tmp_path / "done.txt"),
+        lambda **_kwargs: _slow_tools(0.05, tmp_path / "done.txt"),
     )
     answers = iter(["go"])
 

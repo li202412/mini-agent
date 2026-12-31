@@ -59,3 +59,4 @@ class EvalResult:
     usage: Usage
     duration_seconds: float
     error: str | None = None
+    cost_usd: float | None = None

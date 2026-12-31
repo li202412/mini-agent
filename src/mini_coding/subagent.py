@@ -147,7 +147,10 @@ class SubagentTool:
         )
 
     def _child_tools(self, agent: str) -> ToolRegistry:
-        base = create_coding_tools()
+        base = create_coding_tools(
+            sandbox=self.settings.sandbox,
+            sandbox_image=self.settings.sandbox_image,
+        )
         names = EXPLORE_TOOL_NAMES if agent == "explore" else GENERAL_TOOL_NAMES
         tools: list[AgentTool] = [tool for name in names if (tool := base.get(name)) is not None]
         if agent == "general" and self.depth < MAX_SUBAGENT_DEPTH:

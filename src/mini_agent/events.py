@@ -60,6 +60,7 @@ class SubagentFinished:
 @dataclass(frozen=True, slots=True)
 class AgentError:
     message: str
+    kind: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

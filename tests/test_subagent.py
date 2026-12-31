@@ -137,6 +137,7 @@ async def test_subagent_failure_is_reported(
             system_prompt: str,
             tools: list[dict[str, Any]],
             cancel: CancelToken,
+            cache_key: str | None = None,
         ) -> AsyncIterator[ProviderEvent]:
             raise ProviderError("boom")
             yield ProviderDone()  # pragma: no cover

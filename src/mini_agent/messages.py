@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Literal, cast
+from typing import Any, Literal, TypeGuard, cast
 
 
 @dataclass(slots=True)
@@ -30,11 +30,41 @@ class UserMessage:
     role: Literal["user"] = "user"
 
 
+@dataclass(frozen=True, slots=True)
+class ResponseTiming:
+    """Monotonic timings for one model response, in milliseconds."""
+
+    time_to_first_output_ms: int
+    total_duration_ms: int
+
+    def to_dict(self) -> dict[str, int]:
+        return {
+            "time_to_first_output_ms": self.time_to_first_output_ms,
+            "total_duration_ms": self.total_duration_ms,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> ResponseTiming | None:
+        first = data.get("time_to_first_output_ms")
+        total = data.get("total_duration_ms")
+        if not _is_number(first) or not _is_number(total):
+            return None
+        return cls(
+            time_to_first_output_ms=max(0, round(first)),
+            total_duration_ms=max(0, round(total)),
+        )
+
+
+def _is_number(value: object) -> TypeGuard[int | float]:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
 @dataclass(slots=True)
 class AssistantMessage:
     content: str = ""
     tool_calls: list[ToolCall] = field(default_factory=list)
     role: Literal["assistant"] = "assistant"
+    timing: ResponseTiming | None = field(default=None, compare=False)
 
 
 @dataclass(slots=True)
@@ -54,11 +84,14 @@ def message_to_dict(message: Message) -> dict[str, Any]:
     if isinstance(message, UserMessage):
         return {"role": "user", "content": message.content}
     if isinstance(message, AssistantMessage):
-        return {
+        payload: dict[str, Any] = {
             "role": "assistant",
             "content": message.content,
             "tool_calls": [call.to_dict() for call in message.tool_calls],
         }
+        if message.timing is not None:
+            payload["timing"] = message.timing.to_dict()
+        return payload
     return {
         "role": "tool",
         "tool_call_id": message.tool_call_id,
@@ -75,7 +108,11 @@ def message_from_dict(data: dict[str, Any]) -> Message:
         return UserMessage(content=str(data.get("content", "")))
     if role == "assistant":
         calls = [ToolCall.from_dict(item) for item in data.get("tool_calls", [])]
-        return AssistantMessage(content=str(data.get("content", "")), tool_calls=calls)
+        raw_timing = data.get("timing")
+        timing = ResponseTiming.from_dict(raw_timing) if isinstance(raw_timing, dict) else None
+        return AssistantMessage(
+            content=str(data.get("content", "")), tool_calls=calls, timing=timing
+        )
     if role == "tool":
         return ToolResultMessage(
             tool_call_id=str(data["tool_call_id"]),
