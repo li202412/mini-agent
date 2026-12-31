@@ -390,26 +390,27 @@ Session files are append-only JSONL; every v2 entry has `id`, `parent_id`, `kind
 
 ## Docker sandbox verification
 
-Recorded on 2026-12-31 against a real Docker 29.8.0 (Linux engine) daemon. Docker Hub was not reachable from this machine, so the run overrides `sandbox_image = "mcr.microsoft.com/dotnet/runtime:10.0"` (Ubuntu 24.04 with `/bin/sh`, `bash`, `sleep`); pulling/running the default `python:3.12-alpine` image still needs to be checked on a network with Docker Hub access.
+Verified on 2026-12-31 against a real Docker 29.8.0 (Linux engine) daemon. Direct Docker Hub access timed out on this machine, so the default image was pulled through a registry mirror (`docker.m.daocloud.io/library/python:3.12-alpine`) and tagged locally as `python:3.12-alpine` (same upstream image, digest `sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc`, `Python 3.12.16`).
 
 | Check | Measured result |
 | --- | --- |
+| Default-image integration tests | `MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py` → **4 passed in 6.21s** |
 | Writing the workspace from the container | `printf data > inside.txt` succeeded; the host read `data` from the workspace |
 | Resource limits | cgroup v2: `memory.max=536870912` (512m), `pids.max=256`, `cpu.max=100000 100000` (1 CPU) |
-| Network isolation | `/sys/class/net` lists only `lo`; `bash -c 'echo > /dev/tcp/1.1.1.1/53'` is rejected |
+| Network isolation | `/sys/class/net` lists only `lo`; `socket.connect(("1.1.1.1", 53))` raises `OSError` |
 | Exit code propagation | `exit 7` → `exit_code=7` |
-| Timeout cleanup | `sleep 30` with `timeout=2` returned `timed_out=True` in 2.7s; no `mini-sandbox-*` containers left in `docker ps -a` |
-| Cancel cleanup | Task cancelled after 1.5s, container reaped within 2.0s, no leftovers |
-| `mini doctor` | `sandbox: ok docker image=mcr.microsoft.com/dotnet/runtime:10.0` |
-| Real model + sandbox | deepseek-chat in 3 turns: `write hello.sh` (host) → `sh hello.sh` inside the container → output `hello-from-sandbox`, with TTFT/speed/cost rendered normally |
+| Timeout / cancel cleanup | `sleep 30` with `timeout=2` reaped in 2.7s; cancelled run reaped in 2.0s; no `mini-sandbox-*` left in `docker ps -a` |
+| `mini doctor` | `sandbox: ok docker image=python:3.12-alpine` |
+| Real model + default image | deepseek-chat in 3 turns: `write hello.py` (host) → `python hello.py` inside the container → output `hello from python sandbox`, with TTFT/speed/cost rendered normally and no leftover containers |
 
-Reproducible integration test (skipped by default, does not affect the offline gate):
+Reproduce:
 
 ```bash
-MINI_TEST_DOCKER=1 MINI_TEST_DOCKER_IMAGE=mcr.microsoft.com/dotnet/runtime:10.0 \
-  uv run pytest -q tests/test_docker_integration.py
-# 4 passed in 5.87s
+MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py
+# 4 passed in 6.21s (default python:3.12-alpine; override with MINI_TEST_DOCKER_IMAGE)
 ```
+
+Note: the limit, timeout/cancel and exit-code probes were also cross-checked on a local `mcr.microsoft.com/dotnet/runtime:10.0` (Ubuntu 24.04) image with identical results.
 
 ## Evals
 

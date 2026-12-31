@@ -246,7 +246,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **缓存亲和**：`AgentHarnessConfig.cache_key` 经 `run_agent_loop` 传进 `ModelProvider.stream(..., cache_key=)`，OpenAI 兼容客户端写入 `prompt_cache_key`（截断 64 字符）。`CodingSession` 把持久会话 id 作为 key（新会话/分叉新 id，恢复保留），压缩摘要与子 Agent 不传
 - **错误归因**：传输异常写成 `request failed (ConnectError): ...`，HTTP 错误带 reason phrase，流内 `error` 带 code；测试用 `MockTransport` 覆盖
 - **契约与规范**：`tests/test_event_contract.py` 钉住全部事件字段、默认值与消息线格式；根 `AGENTS.md` 写清三层边界、命令、测试/文档预期；真实模型基线重跑为 13/13（$0.0305），并如实记录上一轮 12/13 的 max_turns 波动
-- **真实 Docker 验证**：本机 Docker 29.8.0 上用本地 Ubuntu 镜像覆盖 `sandbox_image` 实测：容器写宿主机工作区可见；cgroup v2 读出 `memory.max=536870912`、`pids.max=256`、`cpu.max=100000 100000`；网络仅 `lo` 且 `/dev/tcp` 被拒；`exit 7` 透传；`sleep 30` 超时 2.7s 回收、取消 2.0s 回收且 `docker ps -a` 无 `mini-sandbox-*` 残留；真实模型 3 轮完成「写脚本→容器内 `sh` 执行」。可复现测试：`MINI_TEST_DOCKER=1 MINI_TEST_DOCKER_IMAGE=... pytest tests/test_docker_integration.py`（4 passed）。未覆盖：默认 `python:3.12-alpine` 拉取（本机无法直连 Docker Hub）、容器内 root 映射/卷权限差异、Docker daemon 被攻破的威胁模型
+- **真实 Docker 验证**：本机 Docker 29.8.0 上实测（Docker Hub 直连超时，经镜像源拉取 `python:3.12-alpine` 并本地 tag，`Python 3.12.16`；另用本地 Ubuntu 镜像交叉验证一致）：容器写宿主机工作区可见；cgroup v2 读出 `memory.max=536870912`、`pids.max=256`、`cpu.max=100000 100000`；网络仅 `lo` 且 `/dev/tcp` 被拒；`exit 7` 透传；`sleep 30` 超时 2.7s 回收、取消 2.0s 回收且 `docker ps -a` 无 `mini-sandbox-*` 残留；真实模型 3 轮完成「写脚本→容器内 `sh` 执行」。默认镜像下可复现测试：`MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py`（4 passed in 6.21s）；真实模型 3 轮完成「写 `hello.py` → 容器内 `python hello.py` → 输出 `hello from python sandbox`」，`mini doctor` 报 `sandbox: ok docker image=python:3.12-alpine`。未覆盖：容器内 root 映射与不同宿主机卷权限差异、Docker daemon 被攻破的威胁模型
 
 ## 错误处理约定
 
