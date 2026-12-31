@@ -1,5 +1,7 @@
 # mini-agent
 
+[English](README.en.md) | 简体中文
+
 一个从零写的 Python Coding Agent：流式调用 OpenAI 兼容模型，在「模型 ↔ 工具」循环里读写文件、执行命令，用带分支的 append-only JSONL 会话树持久化，支持上下文压缩、工具审批、Skills / 提示模板、子 Agent、MCP stdio 工具，以及内置评测。
 
 工程上拆成三个包，依赖方向单向、边界由测试守护：
@@ -24,15 +26,18 @@
 - **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage；复用单个 `httpx.AsyncClient`，支持可配置 `request_timeout`；流内 `error` 字段与 `finish_reason=length` 截断会显式暴露
 - **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`（`grep` 支持 `glob` 过滤），`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
 - **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览；`a` 对 `bash` 只记住当前命令，其他工具记住工具名
-- **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.mini-agent/audit.jsonl`（含 `call_id` / `session_id`、脱敏、5MB 轮转、`0o600` 权限）
-- **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移；`mini sessions --prune [--keep N]` 清理旧会话
+- **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.mini-agent/audit.jsonl`（含 `call_id` / `session_id`、脱敏、5MB 轮转保留 `.1`–`.3` 三份备份、`0o600` 权限）
+- **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移；`mini sessions --prune [--keep N]` 清理旧会话（同时清理 `sessions/subagents/` 子 Agent 会话）
+- **健壮性与安全边界**：`write` / `edit` / 历史 / eval 保存 / 会话 header 全部原子写；错误信息与审计日志统一脱敏（`mini_ai.redact`，不全局改写模型输出与工具正文）；`read` 流式检测全文件 NUL；MCP 工具输出上限 20000 字符（保留头尾）；REPL 历史额外限制 256KB；POSIX 下 `config.toml` 权限过宽时打印 `chmod 600` 警告；端点拒绝 `stream_options` 时自动降级重试一次
+- **CLI 体验**：主命令与 `mini eval` 支持 `--config PATH`；`mini doctor [--config] [--cwd] [--json]` 一键检查 Python、配置、API Key、工作区、信任、状态目录与 MCP 配置
 - **上下文压缩**：token 估算触发阈值，旧消息摘要为一条消息并追加 `compaction` 条目，切分点不拆开 tool_call 与结果；最新消息超预算时仍总结更早消息
 - **系统提示词确定性拼装**：base → 工作区/平台 → 工具约定 → AGENTS.md → Skills 索引
 - **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源（含 `.mcp.json`）需信任
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离；配置解析失败有 warning，错误信息附带 stderr 尾部
 - **评测体系**：10 个内置 TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计，支持 `--save` 保存基线与 `--compare` 对比（表格 / JSON）；仓库附带 `deepseek-chat` 基线
-- **可测试性**：284 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`；覆盖率门槛 80%，mypy 严格检查 `src` 与 `tests`
+- **可测试性**：367 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`，另有真实 CLI 子进程 E2E（本地 mock SSE Server）；覆盖率门槛 90%，mypy 严格检查 `src` 与 `tests`
+- **工程治理**：`Makefile`（`make gate`）、pre-commit、GitHub Actions CI（Ubuntu / Windows / macOS + 版本一致性 + wheel smoke + actionlint）、Security workflow（bandit / pip-audit / gitleaks）、CODE_OF_CONDUCT / CODEOWNERS、双语文档
 
 ## 架构
 
@@ -78,6 +83,9 @@ uv run mini --session .mini-agent/demo.jsonl "继续刚才的任务"
 
 # 只读模式：只允许 read / glob / grep
 uv run mini --readonly "梳理一下项目结构"
+
+# 环境自检（可加 --json / --config PATH / --cwd PATH）
+uv run mini doctor
 ```
 
 兼容任意 OpenAI 格式接口（DeepSeek、通义、Ollama、vLLM 等）：
@@ -136,8 +144,10 @@ timeout_seconds = 30
 ```
 
 - 优先级：**CLI 参数 > 环境变量 > `config.toml` > 内置默认**
+- 默认读取 `$MINI_HOME/config.toml`，可用 `--config PATH`（主命令与 `mini eval` 均支持）指定其他路径
 - `--no-compact`、`--no-agents-md`、`--no-parallel-tools` 仅在显式指定时覆盖配置文件
 - 未知 key、类型错误、非法 `approval`、`[policy]` 中的非法正则、`mcp_servers.<name>` 缺少 `command` 或 `timeout_seconds` 非正数都会报 `ConfigError`，CLI 以退出码 2 退出
+- POSIX 下若配置文件对同组/其他用户可读（`mode & 0o077`），启动时打印 warning 提示 `chmod 600`（不阻断启动）
 - `api_key` 写在本地文件便于开发，请自行保护文件权限；CI 或共享环境建议改用环境变量
 
 ### 命令行参数
@@ -146,6 +156,7 @@ timeout_seconds = 30
 | --- | --- |
 | `-m/--model` | 覆盖模型名 |
 | `--base-url` | 覆盖接口地址 |
+| `--config PATH` | 指定 `config.toml` 路径（默认 `$MINI_HOME/config.toml`） |
 | `--cwd` | 工具工作目录（默认当前目录） |
 | `--session PATH` | 指定会话文件（不存在则创建） |
 | `--continue` | 恢复最近的会话 |
@@ -162,12 +173,13 @@ timeout_seconds = 30
 
 子命令：
 
-- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH]`：运行评测，可保存基线与对比
-- `mini sessions [--prune] [--keep N]`：列出已保存的会话文件；`--prune` 删除旧会话（默认保留最新 20 个，`--keep` 必须与 `--prune` 一起使用）
+- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH] [--config PATH]`：运行评测，可保存基线与对比
+- `mini sessions [--prune] [--keep N]`：列出已保存的会话文件；`--prune` 删除旧会话（默认在每个会话目录保留最新 20 个，`--keep` 必须与 `--prune` 一起使用；`sessions/subagents/` 同步清理）
+- `mini doctor [--config PATH] [--cwd PATH] [--json]`：环境自检，存在 `fail` 项返回 1，否则返回 0（`warn` 不算失败）
 
 交互式 REPL 运行期间（TTY）可以继续输入：普通文本会注入 steering，在下一轮模型请求前生效；输入 `/cancel` 取消当前运行；`exit` / `quit` 退出。
 
-输入以反斜杠 `\` 结尾时继续读取下一行（提示符 `... `），合并为带换行的单条输入；续行中留空则结束输入，续行中按 Ctrl-C / EOF 会取消本次输入而不是提交已输入的部分。历史记录追加到 `~/.mini-agent/history.jsonl`（最多 500 条，连续重复自动去重），`/history [count]` 查看最近记录；`/exit`、`/quit` 不写入历史。环境支持 `readline` 时同步到上下键历史；Windows 标准库没有 `readline`，上下键历史不可用，但 `/history` 仍可查看。
+输入以反斜杠 `\` 结尾时继续读取下一行（提示符 `... `），合并为带换行的单条输入；续行中留空则结束输入，续行中按 Ctrl-C / EOF 会取消本次输入而不是提交已输入的部分。历史记录追加到 `~/.mini-agent/history.jsonl`（最多 500 条且不超过 256KB，连续重复自动去重，至少保留最新 1 条），`/history [count]` 查看最近记录；`/exit`、`/quit` 不写入历史。环境支持 `readline` 时同步到上下键历史；Windows 标准库没有 `readline`，上下键历史不可用，但 `/history` 仍可查看。
 
 ### 斜杠命令
 
@@ -194,14 +206,14 @@ timeout_seconds = 30
 
 | 工具 | 参数 | 说明 |
 | --- | --- | --- |
-| `read` | `path`, `start_line?`, `end_line?` | 流式读取文本文件，最多 400 行 / 20000 字符，超出截断；含 NUL 的二进制文件返回错误 |
+| `read` | `path`, `start_line?`, `end_line?` | 流式读取文本文件，最多 400 行 / 20000 字符，超出截断；流式检测整个文件中的 NUL，二进制文件返回错误 |
 | `write` | `path`, `content` | 原子创建或覆盖文件（临时文件 + `os.replace`），自动建父目录 |
-| `edit` | `path`, `old_string`, `new_string`, `replace_all?` | 精确替换；多处匹配需 `replace_all` |
+| `edit` | `path`, `old_string`, `new_string`, `replace_all?` | 精确替换（原子写，失败不破坏原文件）；多处匹配需 `replace_all` |
 | `bash` | `command`, `timeout_seconds?` | 在工作目录执行命令（POSIX 用 `/bin/sh -c`，Windows 用 PowerShell `-NoLogo -NoProfile -NonInteractive -Command`，无 PowerShell 时回退 `cmd /c`），默认 60s 超时，输出保留头尾，超时/取消清理整个子进程树 |
 | `glob` | `pattern`, `path?` | 按通配符查找文件，最多 200 条结果 |
 | `grep` | `pattern`, `path?`, `glob?` | 正则搜索文件内容，最多 50 条匹配，跳过 `.git`/`.venv`/`__pycache__` |
 | `agent` | `task`, `agent?` (`explore` \| `general`) | 子 Agent 工具，见下文 |
-| `mcp__<server>__<tool>` | 由远端 MCP Server 定义 | MCP 工具，见下文 |
+| `mcp__<server>__<tool>` | 由远端 MCP Server 定义 | MCP 工具，输出超过 20000 字符时保留头尾并标注截断，见下文 |
 
 所有文件路径都会 `resolve()` 后校验必须位于工作目录内，防止 `../` 越界。注意：这不是沙箱，`bash` 仍可执行任意命令。
 
@@ -240,8 +252,8 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 
 - 字段：`ts`、`tool`、`call_id`、`decision`（`allow` / `deny`）、`reason`（`policy_deny` / `policy_allow` / `auto` / `auto_allow` / `user_approved` / `user_denied` / `readonly_tool` / `readonly_mode`）、`arguments`、`session_id`（会话启用时）、`workspace`、策略命中时的 `detail`
 - `arguments` 中 `content` / `old_string` / `new_string` 只记录 `<N chars>`，不保存文件正文；其他字符串先脱敏再截断到 200 字符
-- 脱敏规则：`api_key` / `token` / `secret` / `password` 赋值（`=` 或 `:`）、`Bearer <token>`、`sk-<...>` 都会替换为 `***`
-- 日志达到 5 MB 时轮转为 `audit.jsonl.1`（只保留一份旧文件）；写入后在支持的系统上设置 `0o600` 权限
+- 脱敏规则：`api_key` / `token` / `secret` / `password` 赋值（`=` 或 `:`）、`Bearer <token>`、`sk-<...>` 都会替换为 `***`；同一套规则（`mini_ai.redact`）也用于 HTTP 错误体、SSE `error` 帧、`request failed`、渲染器 `AgentError` 与 CLI 错误输出。模型输出与工具正文不做全局脱敏（避免破坏代码），分享前请自行检查
+- 日志达到 5 MB 时按 `audit.jsonl.1 → .2 → .3` 轮转（保留 3 份备份，`MAX_AUDIT_BACKUPS = 3`）；写入后在支持的系统上设置 `0o600` 权限
 - `audit_log = false` 可关闭审计；`mini eval` 默认不写审计日志
 - 审计写入失败不会阻断工具调用
 
@@ -300,7 +312,7 @@ MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（�
 
 - 合并顺序：`~/.mini-agent/mcp.json` < `~/.mini-agent/config.toml [mcp_servers]` < `<workspace>/.mcp.json`（需信任），同名后者覆盖
 - `timeout_seconds` 控制单次 JSON-RPC 请求超时，默认 30 秒
-- 启动时完成 `initialize` 握手与 `tools/list`，把每个远端工具包装成 `mcp__<server>__<tool>`
+- 启动时完成 `initialize` 握手与 `tools/list`，把每个远端工具包装成 `mcp__<server>__<tool>`；单次工具输出超过 20000 字符时保留头尾各一半并插入 `[N chars truncated]` 标记，`isError` 原样透传
 - 协议为行分隔 JSON-RPC 2.0，基于标准库 `asyncio.create_subprocess_exec`，不引入官方 SDK
 - 单个 Server 启动失败只记录 warning 并跳过，不影响其他工具；`.mcp.json` 解析失败或缺少 `mcpServers` 也会记录 warning，请求超时/进程退出信息会附带最后几行 stderr
 - `CodingSession.aclose()` 统一 terminate / kill 子进程；`/mcp` 查看连接状态
@@ -411,6 +423,33 @@ command = "python -m pytest -q"
 - `--save` 写入与 `--json` 相同结构的结果数组；`--compare` 按任务输出 `improved / regressed / same / new / missing`
 - 退出码：全部通过 0，有失败 1，加载/配置错误或基线读取失败 2
 
+## Doctor
+
+`mini doctor` 一次检查本地运行环境，适合安装后或排查问题时使用：
+
+```bash
+uv run mini doctor
+uv run mini doctor --json
+uv run mini doctor --config ./config.toml --cwd ./project
+```
+
+示例输出：
+
+```
+ok python: 3.12.14 at /path/to/python
+ok config: workspace=/home/user/project model=gpt-4o-mini
+warn api_key: missing API key: set OPENAI_API_KEY or MINI_API_KEY
+ok workspace: /home/user/project
+ok trust: no trust confirmation needed
+ok state: home=/home/user/.mini-agent sessions=5 audit=present
+ok mcp: 0 server(s) configured
+all checks passed
+```
+
+- 检查项：`python`（>= 3.12）、`config`（加载与校验）、`api_key`（有 key 或自定义 base URL 即 ok，否则 warn）、`workspace`（存在且可写）、`trust`（发现项目资源但未信任时 warn）、`state`（`MINI_HOME` 可写并统计会话数 / 审计日志）、`mcp`（已配置 Server 数量）
+- 存在 `fail` 项返回退出码 1，只有 `warn` 时返回 0
+- `--json` 输出 `{"ok": true/false, "checks": [{"name", "status", "detail"}]}`，便于脚本消费
+
 ## 开发
 
 ```bash
@@ -421,17 +460,41 @@ uv run ruff format --check .
 uv run mypy
 uv run pytest -q --cov --cov-report=term-missing
 uv build
+# 或直接运行完整门禁
+make gate
 ```
 
-测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 80%。协作约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告见 [SECURITY.md](SECURITY.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
+测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server，`tests/test_e2e.py` 用真实 CLI 子进程 + 本地 mock SSE Server。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 90%。
+
+可选安装 pre-commit（提交时运行 ruff/mypy，推送前运行 pytest）：
+
+```bash
+uv tool install pre-commit
+pre-commit install
+pre-commit install --hook-type pre-push
+```
+
+安全扫描（CI 的 `Security` workflow 同样会运行）：
+
+```bash
+uvx bandit -q -r src
+uv export --frozen --no-dev --no-hashes -o requirements-audit.txt
+uvx pip-audit -r requirements-audit.txt
+uvx --from actionlint-py actionlint .github/workflows/*.yml
+```
+
+协作约定见 [CONTRIBUTING.md](CONTRIBUTING.md)，安全报告见 [SECURITY.md](SECURITY.md)，版本变更见 [CHANGELOG.md](CHANGELOG.md)。
 
 ## 发布
 
-1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件。
+仓库地址：<https://github.com/li202412/mini-agent>。本轮只完成仓库上传与 CI 准备，**未执行**打 tag / GitHub Release / PyPI 发布，后续手动步骤：
+
+1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件（CI 会校验两者一致）。
 2. 更新 `CHANGELOG.md`，提交变更。
-3. 打 tag 并推送：`git tag v0.5.0 && git push origin v0.5.0`。
-4. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 tag（去掉前缀 `v`）与 `pyproject.toml` 版本一致，再构建并通过 PyPI trusted publishing 发布。
-5. PyPI trusted publishing 配置：owner/repo 指向托管仓库，workflow 填 `publish.yml`，environment 填 `pypi`。
+3. 在 PyPI 配置 trusted publishing：owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`。
+4. 打 tag 并推送：`git tag v0.6.0 && git push origin v0.6.0`。
+5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）三者一致，再构建并通过 PyPI trusted publishing 发布。
+6. 发布完成后验证 `uv tool install mini-agent` 与 `mini --version`。
 
 ## 路线图
 
@@ -455,6 +518,7 @@ uv build
 - [x] 评测扩展至 10 任务与发布准备（LICENSE、元数据、PyPI trusted publishing）
 - [x] 0.5.0 质量加固：信任/策略/审计/流式错误边界、工具与压缩健壮性、Provider 客户端复用与超时配置、MCP 诊断与评测校验、会话清理
 - [x] 工程治理：CHANGELOG / CONTRIBUTING / SECURITY / Issue 与 PR 模板 / Dependabot / 覆盖率门槛 / wheel smoke
+- [x] 0.6.0 健壮性与发布准备：原子写统一、共享脱敏、MCP 输出上限、全文件 NUL 检测、审计多备份、history 字节上限、配置权限警告、`stream_options` 自动降级、子 Agent 会话清理、`mini doctor`、`--config`、E2E 测试、覆盖率 90%、安全扫描 workflow、双语文档、GitHub 公开仓库
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构
@@ -478,13 +542,14 @@ mini-agent/
 │   │   ├── errors.py          # ProviderError（status / retryable / retry_after）
 │   │   ├── env.py             # 环境变量读取
 │   │   ├── http.py            # httpx 客户端封装
+│   │   ├── redact.py          # 共享脱敏规则（错误与审计复用）
 │   │   ├── retry.py           # 重试策略与可取消退避
 │   │   ├── stream.py          # SSE 流解析
-│   │   ├── openai_compatible.py
+│   │   ├── openai_compatible.py  # OpenAI 兼容客户端（含 stream_options 降级）
 │   │   └── fake.py            # FakeProvider
 │   └── mini_coding/           # 编码应用层
 │       ├── approvals.py       # 审批策略 / 预览 / before_tool_call
-│       ├── cli.py             # 入口、REPL、eval / sessions 子命令
+│       ├── cli.py             # 入口、REPL、eval / sessions / doctor 子命令
 │       ├── commands.py        # 斜杠命令注册表
 │       ├── config.py          # Settings 与优先级解析
 │       ├── config_file.py     # config.toml 加载与校验
@@ -501,23 +566,31 @@ mini-agent/
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
 │       └── evals/             # 评测：models / loader / runner / 10 个内置任务
-├── tests/                     # 284 个 pytest 用例
-│   └── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
+├── tests/                     # 367 个 pytest 用例（含真实 CLI 子进程 E2E）
+│   ├── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
+│   ├── test_doctor.py         # mini doctor 各状态与 --json
+│   └── test_e2e.py            # 子进程 + 本地 mock SSE Server
 ├── docs/
 │   ├── design.md              # 设计说明与取舍
 │   └── eval-baseline-deepseek-chat.json  # deepseek-chat 10 任务基线
 ├── .github/
+│   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   ├── dependabot.yml         # uv 与 github-actions 每周更新
 │   └── workflows/
-│       ├── ci.yml             # Ubuntu + Windows：lint / format / mypy / pytest + 覆盖率 / build / wheel smoke
-│       └── publish.yml        # release 时校验 tag 版本并发布到 PyPI
+│       ├── ci.yml             # Ubuntu + Windows + macOS：版本一致性 / lint / format / mypy / pytest + 覆盖率 / build / wheel smoke / actionlint
+│       ├── security.yml       # bandit / pip-audit / gitleaks（push、PR、每周、手动）
+│       └── publish.yml        # release 时校验 tag + pyproject + __version__ 并发布到 PyPI
+├── .pre-commit-config.yaml
 ├── CHANGELOG.md
+├── CODE_OF_CONDUCT.md
 ├── CONTRIBUTING.md
 ├── SECURITY.md
+├── Makefile                   # sync / fmt / lint / typecheck / test / cov / build / gate
 ├── .editorconfig
 ├── LICENSE                    # MIT
 ├── pyproject.toml
+├── README.en.md               # English README
 └── README.md
 ```

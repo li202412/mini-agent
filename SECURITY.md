@@ -6,14 +6,15 @@ Security fixes are provided for the latest minor release:
 
 | Version | Supported |
 | --- | --- |
-| 0.5.x | Yes |
-| < 0.5 | No |
+| 0.6.x | Yes |
+| < 0.6 | No |
 
 ## Reporting a vulnerability
 
-Please report security issues privately through GitHub Security Advisories for this
-repository (the repository URL will be added here once it is published). Do not open a
-public issue for vulnerabilities that include exploit details, secrets, or private paths.
+Please report security issues privately through
+[GitHub Security Advisories](https://github.com/li202412/mini-agent/security/advisories/new).
+Do not open a public issue for vulnerabilities that include exploit details, secrets, or private
+paths.
 
 Include in your report:
 
@@ -27,10 +28,35 @@ Include in your report:
 
 - Never paste API keys into issues, pull requests, logs, or shell commands. Use environment
   variables (`MINI_API_KEY` / `OPENAI_API_KEY`) or a local `config.toml` that is not shared.
-- Audit log values are redacted for common credential patterns, but file bodies are elided
-  only for `content` / `old_string` / `new_string`; review `audit.jsonl` before sharing it.
+- Error messages and audit log values are redacted for common credential patterns
+  (`api_key` / `token` / `secret` / `password` assignments, `Bearer ...`, `sk-...`); HTTP
+  error bodies, SSE error frames, `request failed` errors, renderer `AgentError` output, and
+  CLI errors all pass through `mini_ai.redact.redact_secrets`. Model output and tool result
+  bodies are not globally redacted (to avoid corrupting code), so review transcripts before
+  sharing them.
+- Audit log values elide file bodies (`content` / `old_string` / `new_string` are stored as
+  `<N chars>`); review `audit.jsonl` before sharing it.
 - On POSIX systems `~/.mini-agent/audit.jsonl` is created with `0o600` permissions where
-  supported. Protect `~/.mini-agent/config.toml` yourself if it stores an API key.
+  supported, and the audit log rotates at 5 MB keeping up to 3 backups
+  (`audit.jsonl.1`..`.3`). `mini` logs a warning when `config.toml` is readable by other
+  users; run `chmod 600 ~/.mini-agent/config.toml` if it stores an API key.
+
+## Automated security checks
+
+The `Security` GitHub Actions workflow runs on pushes to `main`, on pull requests, weekly, and
+on demand:
+
+- `bandit -q -r src` for static security analysis,
+- `pip-audit` against the exported runtime requirements,
+- `gitleaks` secret scanning.
+
+Workflows are linted with `actionlint` in CI. Run the same checks locally with:
+
+```bash
+uvx bandit -q -r src
+uv export --frozen --no-dev --no-hashes -o requirements-audit.txt
+uvx pip-audit -r requirements-audit.txt
+```
 
 ## Scope notes
 

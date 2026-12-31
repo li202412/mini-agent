@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.5.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.6.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 目标与非目标
 
@@ -26,7 +26,7 @@ mini_coding  ──▶  mini_ai  ──▶  mini_agent
 | 包 | 内容 |
 | --- | --- |
 | `mini_agent` | `messages`、`events`、`provider`（协议）、`provider_events`、`tools`（协议/注册表）、`tool_history`、`usage`、`cancel`、`loop`、`harness`、`session`（entries/tree/memory/jsonl/storage） |
-| `mini_ai` | `errors`、`env`、`http`、`retry`、`stream`、`openai_compatible`、`fake` |
+| `mini_ai` | `errors`、`env`、`http`、`redact`、`retry`、`stream`、`openai_compatible`、`fake` |
 | `mini_coding` | `config`、`config_file`、`paths`、`session`（CodingSession）、`system_prompt`、`tools`、`approvals`、`policy`、`history`、`context_window`、`resources`、`trust`、`subagent`、`mcp`、`commands`、`render`、`cli`、`evals` |
 
 `tests/test_architecture.py` 用 AST 断言：`mini_agent` 只 import 标准库；`mini_ai` 不 import `rich`/`mini_coding`；`mini_agent` 不 import `rich`/`httpx`/`mini_ai`/`mini_coding`。
@@ -165,22 +165,22 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - 策略与审计都实现在 `make_before_tool_call` 的 hook 里：审批顺序仍为 策略拒绝 → auto 放行 → 白名单放行 → approver；子 Agent 共享同一 hook，因此同样受约束
 - `AuditLog` 追加 JSONL 到 `$MINI_HOME/audit.jsonl`，记录 `ts/tool/call_id/decision/reason/arguments/workspace/detail`，会话启用时附带 `session_id`
 - 审计参数脱敏与裁剪：`content` / `old_string` / `new_string` 只写 `<N chars>`；其余字符串先匹配 `api_key` / `token` / `secret` / `password` 赋值、`Bearer ...`、`sk-...` 替换为 `***`，再截断到 200 字符
-- 日志达到 5 MB 时 `os.replace` 轮转为 `audit.jsonl.1`（只保留一份）；写入后在支持的系统上 `chmod 0o600`；写失败静默忽略，不阻断工具调用；`audit_log = false` 可关闭
+- 日志达到 5 MB 时按 `audit.jsonl.1 → .2 → .3` 依次轮转（`MAX_AUDIT_BACKUPS = 3`），当前文件 `os.replace` 为 `.1`；写入后在支持的系统上 `chmod 0o600`；写失败静默忽略，不阻断工具调用；`audit_log = false` 可关闭
 - 审批 `a/always` 的粒度：`bash` 只记住当前命令文本，其他工具记住工具名；避免一次放行 `bash` 等于放行本会话所有命令
 - 策略是防误操作的护栏，不是沙箱（`bash` 仍可执行任意未被正则命中的命令）
 
 ### 18. REPL 多行输入与历史
 
 - 输入行尾为 `\` 时继续读取下一行（提示符 `... `），去掉续行反斜杠后用换行拼接；续行中留空结束本次输入；续行中 EOF / Ctrl-C 取消整次输入（返回 `None`），不提交已累积的部分文本
-- `ReplHistory` 将提交过的非空输入追加到 `$MINI_HOME/history.jsonl`（JSONL 字符串数组，最多 500 条，连续重复去重）；`/exit`、`/quit` 不写入历史
+- `ReplHistory` 将提交过的非空输入追加到 `$MINI_HOME/history.jsonl`（JSONL 字符串数组，最多 500 条且序列化后不超过 `MAX_HISTORY_BYTES = 256_000` 字节，连续重复去重，至少保留最新 1 条）；`/exit`、`/quit` 不写入历史；写入使用 `atomic_write_text`
 - 环境提供 `readline` 时在 REPL 启动时把持久化历史同步进 readline（`clear_history` + `add_history`），从而支持上下键；Windows 标准库没有 `readline`，上下键历史不可用，但 `/history [count]` 仍可查看历史
 - 多行输入只作用于 REPL 主提示，不影响运行期 steering / `/cancel` 的并发读取
 
 ### 19. 工具与运行时健壮性
 
 - `bash` 输出超过 `MAX_OUTPUT_CHARS` 时保留头尾（各一半）并在中间标注省略字符数，避免只看头部丢失最终错误；超时/取消时 Windows 用 `taskkill /F /T /PID` 清理子进程树，POSIX 用 `start_new_session` + `os.killpg` 清理进程组，最后兜底 `process.kill()`
-- `read` 先读前 8KB 检测 NUL 判定二进制；按行流式迭代而不是整文件读入；`start_line` / `end_line` 在读取前校验（拒绝 `bool`、非整数、越界），输出同时受 `MAX_READ_LINES` 与 `MAX_READ_CHARS` 限制
-- `write` 先写入同目录临时文件再 `os.replace`，失败时清理临时文件，避免中断导致半写文件
+- `read` 先读前 8KB 快速探测 NUL，并在逐行流式读取时对每一行再次检测 `\x00`（覆盖 8KB 之后的二进制内容）；按行流式迭代而不是整文件读入；`start_line` / `end_line` 在读取前校验（拒绝 `bool`、非整数、越界），输出同时受 `MAX_READ_LINES` 与 `MAX_READ_CHARS` 限制
+- `write` 与 `edit` 都通过 `paths.atomic_write_text`（同目录 `mkstemp` + `os.replace`）写入，失败时清理临时文件并保持原文件不变；`cli --save`、eval seed 文件、REPL 历史、会话 header（`mini_agent/session/storage.py` 内的私有标准库实现，避免内核依赖 `mini_coding`）同样使用原子写
 - 压缩切分 `safe_split_index` 在最新消息本身超过 `keep_tokens` 时仍保留最新消息并总结更早消息，同时不拆开 assistant(tool_calls) 与其 tool 结果
 - `grep` 的 `glob` 参数用 `PurePosixPath.match` 过滤工作区相对路径，`**/` 前缀额外匹配根目录文件
 - `finish_reason` 从 Provider 透传到 `AgentFinished.finish_reason`，渲染器对 `length` 打印截断警告；SSE chunk 带 `error` 字段时抛不可重试的 `ProviderError`
@@ -195,8 +195,22 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - `.mcp.json` / `mcp.json` 解析失败、顶层不是对象、缺少 `mcpServers` 时记录 warning（文件路径 + 原因），不再静默忽略；`FileNotFoundError` 仍静默
 - `McpClient` 用 `stderr=PIPE` 后台读取最后 20 行，请求超时与 pending 失败信息附带最后 3 行 stderr，便于定位 Server 启动失败
 - 评测 loader 在加载阶段拒绝空 `[[checks]]`、重复 `task.id`、`[files]` 中绝对路径或含 `..` 的 seed 文件
-- `mini sessions --prune [--keep N]` 删除除最新 N 个之外的主会话文件（不触碰 `subagents/`），`--keep` 必须搭配 `--prune` 且 `>= 1`
-- 已知限制：MCP 不自动重连、不支持 resources / prompts；会话文件维持单写者假设，不提供跨进程锁；`stream_options` 对不兼容端点没有自动降级
+- `mini sessions --prune [--keep N]` 分别对 `sessions/*.jsonl` 与 `sessions/subagents/*.jsonl` 各保留最新 N 个（`--keep` 必须搭配 `--prune` 且 `>= 1`）
+- 已知限制：MCP 不自动重连、不支持 resources / prompts；会话文件维持单写者假设，不提供跨进程锁
+
+### 22. 0.6.0 健壮性、安全边界与工程治理
+
+- **原子写统一**：`paths.atomic_write_text(path, text)` 是应用层唯一原子写入口（父目录自动创建、`mkstemp` 同目录临时文件、`flush` 后 `os.replace`、异常时清理临时文件后重抛）；`mini_agent` 不能依赖 `mini_coding`，因此在 `session/storage.py` 内保留仅标准库的 `_atomic_write_text`
+- **脱敏分层**：`redact_secrets` 下沉到 `mini_ai/redact.py`（规则：`api_key` / `token` / `secret` / `password` 赋值、`Bearer ...`、`sk-...`），`mini_coding.policy` 直接复用；脱敏只作用于错误信息与审计日志（HTTP 错误体、SSE `error` 帧、`request failed`、渲染器 `AgentError`、CLI `error:` 输出），不全局改写模型输出与工具正文，避免破坏代码内容
+- **MCP 输出上限**：`McpTool.run` 对渲染后的内容应用 `_truncate_output`（`MAX_MCP_OUTPUT_CHARS = 20_000`，保留头尾各一半并插入 `[N chars truncated]` 标记），`is_error` 原样透传
+- **配置权限提示**：POSIX 下加载 `config.toml` 时若 `st_mode & 0o077` 非零，logger 打印 `chmod 600` 警告（不阻断启动）
+- **`stream_options` 自动降级**：`OpenAICompatibleProvider.stream` 在 HTTP 400/422 且错误信息包含 `stream_options` 时，去掉该字段重试一次（不消耗重试次数、不产出事件）；其他 400 仍直接抛 `ProviderError`
+- **MCP 超时诊断**：超时与 pending 失败消息附带最后几行 stderr；`tests/test_mcp.py` 覆盖超时 stderr 摘要与关闭清理
+- **CLI 体验**：主命令与 `mini eval` 支持 `--config PATH`；`mini doctor [--config] [--cwd] [--json]` 检查 python/config/api_key/workspace/trust/state/mcp 七项，`fail` 返回 1，`warn` 返回 0；`--json` 输出 `{"ok": bool, "checks": [...]}`
+- **E2E 测试**：`tests/test_e2e.py` 用 `sys.executable -m mini_coding` 启动真实 CLI，配合标准库 `ThreadingHTTPServer` 本地 mock SSE 端点验证单次对话、`--version`、缺失 API key 与 `sessions --prune`
+- **覆盖率门槛**：`fail_under = 90`；补充 loader/commands/render/stream/runner/mcp/doctor/--config/E2E 用例后总覆盖率约 94%
+- **工程治理**：`CODE_OF_CONDUCT.md`、`.github/CODEOWNERS`、`.pre-commit-config.yaml`、`Makefile`（`make gate`）；`ci.yml` 增加 macOS 矩阵、版本一致性检查（pyproject vs `__version__`）、显式 wheel 路径 smoke、actionlint 工作流校验；`publish.yml` 同时校验 pyproject、`__version__` 与 tag；新增 `security.yml`（bandit、pip-audit、gitleaks）；`pyproject.toml` 增加 `[project.urls]`
+- **文档**：新增 `README.en.md` 与中文 README 互链，`SECURITY.md` / `CONTRIBUTING.md` / `CHANGELOG.md` 同步更新，CHANGELOG 回填 0.1.0–0.3.0 摘要
 
 ## 错误处理约定
 
@@ -209,9 +223,14 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 - 审批、路径校验、命令策略与项目信任都是防误操作护栏，不是 OS 级沙箱
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
-- 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件
-- Windows 标准库没有 `readline`，上下键历史不可用，使用 `/history` 查看
-- 请求体固定发送 `stream_options.include_usage`，不兼容该字段的端点需要代理或后续增加降级开关
+- 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
+- 会话加密、全文搜索与导出尚未提供
+- TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
+- 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等多 Provider 适配
+- token 估算按字符近似，不引入精确 tokenizer，也没有成本/预算统计
+- 流中断不续传；请求失败按重试策略整体重发
+- shell 补全、Windows `readline` 上下键历史未提供（保持运行时依赖仅 `httpx` + `rich`）
+- CI 仅验证 Python 3.12；3.13 / 3.14 矩阵暂未纳入门禁
 
 ## 后续可以怎么演进
 
@@ -219,4 +238,4 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 2. **评测扩展**：批量对比不同模型 / 提示词 / 压缩策略，并沉淀真实模型基线
 3. **MCP 扩展**：resources / prompts 能力、按 Server 的并发与重试策略
 4. **配置增强**：项目级配置、配置热重载与 `mini config` 校验命令
-5. **发布**：在 PyPI 配置 trusted publishing 后通过 `publish.yml` 发版（仓库地址确定后补充 `[project.urls]` 与 SECURITY 报告链接）
+5. **发布**：仓库已发布到 <https://github.com/li202412/mini-agent>；在 PyPI 配置 trusted publishing（owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`）后，打 tag 并创建 GitHub Release 即可通过 `publish.yml` 发版

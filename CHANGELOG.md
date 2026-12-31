@@ -5,6 +5,38 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-12-31
+
+### Added
+
+- `mini doctor [--config PATH] [--cwd PATH] [--json]` subcommand checking Python version, config loading, API key, workspace writability, project trust, state directory, and configured MCP servers (exit code 1 on failures, 0 otherwise).
+- `--config PATH` flag for the main CLI and `mini eval` to point at an explicit `config.toml`.
+- `tests/test_e2e.py`: real CLI subprocess tests against a local mock SSE server (one-shot prompt, `--version`, missing API key, `sessions --prune`).
+- Shared `mini_ai.redact` module; HTTP errors, SSE `error` frames, `request failed` errors, renderer `AgentError` output, and CLI errors are redacted consistently.
+- MCP tool output limit (`MAX_MCP_OUTPUT_CHARS = 20_000`) keeping head and tail with a truncation marker.
+- `mini eval` / provider fallback: when an endpoint rejects `stream_options` with HTTP 400/422, the request is retried once without `stream_options`.
+- `mini sessions --prune` now also prunes `sessions/subagents/*.jsonl`.
+- Audit log rotation keeps up to 3 backups (`audit.jsonl.1`..`.3`); REPL history has a 256 KB size cap in addition to the 500-entry cap.
+- POSIX warning when `config.toml` is readable by other users (`chmod 600` hint).
+- Community and governance files: `CODE_OF_CONDUCT.md`, `.github/CODEOWNERS`, `.pre-commit-config.yaml`, `Makefile` (`make gate`), and a `Security` workflow (bandit, pip-audit, gitleaks) plus workflow linting with actionlint.
+- `README.en.md` (English README) with language links, `[project.urls]` metadata, macOS CI matrix, and version consistency checks across `pyproject.toml`, `__version__`, and release tags.
+- `mini_agent.redact`-based redaction coverage, doctor, `--config`, E2E, MCP timeout/stderr summary tests; test count 367 and coverage gate raised to 90%.
+
+### Changed
+
+- Atomic writes unified through `paths.atomic_write_text` for `edit`, REPL history, eval `--save`, eval seed files, and session headers; failures clean up temp files and leave existing files untouched.
+- `read` now detects NUL bytes across the whole streamed file, not only the first 8 KB.
+- MCP output, tool errors, and SSE streams are bounded and redacted at error boundaries; model/tool content itself is not globally redacted.
+- `mini eval` and main CLI accept `--config`; `mini doctor` is listed in the CLI epilog.
+- CI matrix adds `macos-latest`, explicit wheel path resolution in the wheel smoke test, actionlint workflow linting, and release version verification for `pyproject.toml` + `__version__` + tag.
+
+### Fixed
+
+- `EditTool` no longer leaves partially written files on failure.
+- Redaction no longer depends on `mini_coding` from `mini_ai` (architecture boundary preserved).
+- Session pruning now covers sub-agent sessions and no longer leaks them.
+- Config permission warning and audit rotation no longer leave single-backup gaps.
+
 ## [0.5.0] - 2026-12-31
 
 ### Added
@@ -47,3 +79,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - REPL multiline input with trailing backslash and persistent history (`/history`).
 - Evals expanded to 10 built-in tasks with `--save` / `--compare` baselines.
 - `LICENSE` (MIT), package metadata, and PyPI trusted publishing workflow.
+
+## [0.3.0] - 2026-12-31
+
+### Added
+
+- `config.toml` settings layer with CLI > environment > file > defaults precedence and unified `[mcp_servers]` configuration.
+- REPL steering input during a running prompt and `/cancel` to abort the current run.
+- Parallel tool execution with ordered result collection (`--no-parallel-tools` / `MINI_PARALLEL_TOOLS` to disable).
+- Eval baseline save (`--save`) and comparison (`--compare`, table and JSON output).
+- Real-model evaluation records and 7-task eval expansion.
+
+### Changed
+
+- Refreshed documentation and bumped the package version to 0.3.0.
+- API key validation rejects whitespace and non-ASCII characters; environment values are trimmed.
+
+## [0.2.0] - 2026-12-31
+
+### Added
+
+- Evaluation runner with TOML tasks, seed files, and file/command checks.
+- MCP stdio client (JSON-RPC 2.0 over newline-delimited stdio) with `mcp__<server>__<tool>` adapters.
+- Sub-agent tool (`agent`) with isolated context, depth limit, and event forwarding.
+- Skills (`SKILL.md`), prompt templates, and workspace trust store.
+- Parent-id session tree with fork, labels, compaction entries, and v1 migration.
+- Tool approval hooks, unified diff previews, and slash commands.
+- Provider retry, error classification (`status` / `retryable` / `retry_after`), and usage accounting.
+
+### Changed
+
+- Split the project into `mini_agent`, `mini_ai`, and `mini_coding` packages with `AgentHarness` and `CodingSession`.
+
+## [0.1.0] - 2026-12-31
+
+### Added
+
+- Initial mini-agent baseline: provider-neutral message/event model, streaming agent loop, tool registry, and built-in file/shell tools.
+- Context compaction with a token budget.
+- OpenAI-compatible streaming client and deterministic `FakeProvider` for tests.
