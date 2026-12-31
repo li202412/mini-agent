@@ -47,6 +47,9 @@ class CompactionPayload(Protocol):
     @property
     def tokens_after(self) -> int: ...
 
+    @property
+    def preserved_request(self) -> str | None: ...
+
 
 @dataclass
 class JsonlSessionStorage:
@@ -108,14 +111,16 @@ class JsonlSessionStorage:
         self.append_entry("message", message=message_to_dict(message))
 
     def append_compaction(self, result: CompactionPayload) -> Entry:
-        return self.append_entry(
-            "compaction",
-            summary=result.summary,
-            kept_count=result.kept_count,
-            removed=result.removed,
-            tokens_before=result.tokens_before,
-            tokens_after=result.tokens_after,
-        )
+        payload: dict[str, Any] = {
+            "summary": result.summary,
+            "kept_count": result.kept_count,
+            "removed": result.removed,
+            "tokens_before": result.tokens_before,
+            "tokens_after": result.tokens_after,
+        }
+        if result.preserved_request:
+            payload["preserved_request"] = result.preserved_request
+        return self.append_entry("compaction", **payload)
 
     def fork(self, entry_id: str) -> Entry:
         """Move the active leaf to ``entry_id`` by appending a leaf entry parented to it."""
