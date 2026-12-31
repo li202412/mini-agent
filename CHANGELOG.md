@@ -5,6 +5,28 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-12-31
+
+### Added
+
+- Three harder, multi-file eval tasks with behaviour-level checks: `fix-cache-expiry` (TTL boundary root cause across `cache.py` / `expiry.py`), `add-upper-flag` (add `-u/--upper` to an argparse CLI without changing defaults), and `break-import-cycle` (break a `models.py` ↔ `serializer.py` cycle while keeping public behaviour). Built-in tasks: 13.
+- `mini_coding.evals.check_workspace(workspace, checks)` public helper to evaluate checks directly without a model run.
+- `tests/test_eval_quality.py`: meta-tests that every bundled task fails at least one check on its seed workspace and that each new hard task is solved end-to-end by a scripted `FakeProvider` reference solution (offline).
+- `tests/test_path_safety.py`: symlink escape regression tests for `read` / `write` / `edit` / `glob` / `grep` plus a platform-independent containment test for `_iter_files`.
+- `scripts/render_demo.py` and `docs/demo.svg`: reproducible terminal demo driven by the real CLI against a local mock model (no network).
+- CI adds a Python 3.13 job on Ubuntu (`test-py313`) alongside the existing Ubuntu / Windows / macOS × 3.12 matrix, keeping required check names stable (verified locally on 3.13: 387 passed, 9 skipped).
+
+### Fixed
+
+- `grep` no longer reads files that live inside the workspace as symlinks pointing outside of it; `_iter_files` resolves every walked entry and drops anything escaping the workspace root.
+
+### Changed
+
+- Regenerated `docs/eval-baseline-deepseek-chat.json` on the 13-task suite: `deepseek-chat` scored 12/13 (63 turns, 103,151 tokens, 58.59s); the single failure was `fix-boundary-case`, whose checks actually passed but the agent did not finish within `max_turns` (`stop_reason=max_turns`), documenting a real "fixed it but would not stop" behaviour.
+- README redesign: badges, top-level verifiable metrics table, collapsible feature list, design-trades summary, explicit real-model evaluation table (including the failure), reproducible demo, and clarified release steps. `README.en.md` mirrors the same structure.
+- `SECURITY.md` scope notes now describe symlink containment for workspace tools; supported version moves to 0.7.x.
+- `docs/design.md` adds a quick index of the core decisions for interview / review walkthroughs and a 0.7.0 section.
+
 ## [0.6.0] - 2026-12-31
 
 ### Added

@@ -6,8 +6,8 @@ Security fixes are provided for the latest minor release:
 
 | Version | Supported |
 | --- | --- |
-| 0.6.x | Yes |
-| < 0.6 | No |
+| 0.7.x | Yes |
+| < 0.7 | No |
 
 ## Reporting a vulnerability
 
@@ -64,3 +64,8 @@ The approval modes, path validation, command policy, and project trust are guard
 against accidents, not a sandbox. `bash` can still execute arbitrary commands inside the
 permissions of the user running mini-agent. Use OS-level isolation (containers, dedicated
 users) when running untrusted prompts or tools.
+
+Workspace file tools (`read` / `write` / `edit` / `glob` / `grep`) resolve every path
+before acting and reject anything that lands outside the workspace root, including
+`../` traversal and symlinks that point outside the workspace. `grep` additionally
+resolves each walked entry and skips escaping symlinked files (`tests/test_path_safety.py`).

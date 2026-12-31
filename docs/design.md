@@ -1,6 +1,17 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.6.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.7.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+
+## 核心决策速查（讲解顺序）
+
+| # | 决策 | 一句话结论 | 对应章节 | 可展示的证据 |
+| --- | --- | --- | --- | --- |
+| 1 | 三层包单向依赖 | 内核只依赖标准库，换 Provider / 前端不动内核 | 分层与依赖方向 | `tests/test_architecture.py` |
+| 2 | 流式事件分两层 | Provider 事件只表达模型吐了什么，Agent 事件表达循环状态 | 关键取舍 2 | `mini_agent/events.py`、`provider_events.py` |
+| 3 | 并行工具调度三步走 | 审批串行 → 工具并发 → 结果按原序回填；取消靠 `FIRST_COMPLETED` 竞速 | 关键取舍 3、4、13 | `tests/test_loop.py` |
+| 4 | append-only 会话树 | `id/parent_id` + 重放规则，分叉与压缩都只追加条目 | 关键取舍 5 | `tests/test_session_tree.py` |
+| 5 | 审批走 hook、安全分层 | 审批 / 命令策略 / 项目信任 / 脱敏 / 审计各管一层，并承认不是沙箱 | 关键取舍 7、8、17 | `tests/test_approvals.py`、`test_policy.py`、`test_path_safety.py` |
+| 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线含失败样本 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
 
 ## 目标与非目标
 
@@ -124,7 +135,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - 任务用 TOML 描述：`[task]`（id/prompt/max_turns）、`[files]`（seed 文件）、`[[checks]]`（`file_exists` / `file_contains` / `file_not_contains` / `command_succeeds`）
 - `run_task` 为每个任务创建独立临时工作区，写 seed 文件，用 `AgentHarness` + 默认编码工具 + `auto` 审批运行，统计 turns、usage、耗时、stop_reason，再执行检查项
 - `command_succeeds` 把开头的 `python` 替换为当前解释器（`sys.executable`），避免评测环境找不到 venv 的 python
-- 内置任务 10 个：修 off-by-one、创建配置、跨文件改名、修测试、跨文件新增函数、grep/glob 搜索报告、边界条件修复、删除未使用函数、按测试新建模块、修复跨包导入
+- 内置任务 13 个：修 off-by-one、创建配置、跨文件改名、修测试、跨文件新增函数、grep/glob 搜索报告、边界条件修复、删除未使用函数、按测试新建模块、修复跨包导入，以及 0.7.0 新增的 3 个跨文件难题（`fix-cache-expiry` / `add-upper-flag` / `break-import-cycle`，见第 23 节）
 - 评测运行关闭审计日志（`audit_log=False`），避免临时工作区的工具调用污染用户 `audit.jsonl`
 - 报告：rich 表格 + 汇总行；`--json` 输出稳定结构；退出码 0/1/2
 - 基线对比：`--save PATH` 直接写入 `results_to_json` 数组；`load_results` 可逆还原 `EvalResult`（含 `Usage` 与 `CheckResult`），损坏 JSON / 缺字段抛 `ValueError`；`--compare PATH` 输出 `{task_id, change, baseline, current}` 数组（`change ∈ improved / regressed / same / new / missing`，baseline 独有任务追加 `missing`），表格列 `task / baseline / current / Δturns / Δtokens / Δtime / change` 并带汇总行
@@ -212,6 +223,17 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **工程治理**：`CODE_OF_CONDUCT.md`、`.github/CODEOWNERS`、`.pre-commit-config.yaml`、`Makefile`（`make gate`）；`ci.yml` 增加 macOS 矩阵、版本一致性检查（pyproject vs `__version__`）、显式 wheel 路径 smoke、actionlint 工作流校验；`publish.yml` 同时校验 pyproject、`__version__` 与 tag；新增 `security.yml`（bandit、pip-audit、gitleaks）；`pyproject.toml` 增加 `[project.urls]`
 - **文档**：新增 `README.en.md` 与中文 README 互链，`SECURITY.md` / `CONTRIBUTING.md` / `CHANGELOG.md` 同步更新，CHANGELOG 回填 0.1.0–0.3.0 摘要
 
+### 23. 0.7.0 路径边界加固与评测集自证
+
+- **symlink 逃逸修复**：`read` / `write` / `edit` 通过 `_resolve()` 解析符号链接后再判 `is_relative_to(root)`，早已覆盖；`glob` 用 `path.resolve().is_relative_to(root)` 过滤；唯独 `grep` 的 `_iter_files` 直接 `os.walk` 产出条目，工作区内指向工作区外的 symlink 文件会被读取。修复方式是在 `_iter_files` 内解析每条候选并丢弃逃逸条目（对 `../` 合成条目同样有效），`tests/test_path_safety.py` 用真实 symlink 回归 + 一个平台无关的 `os.walk` 合成用例守护；Windows 本地无 symlink 权限时真实 symlink 用例自动 skip，CI 的 Linux / macOS 会执行
+- **评测集自证有效**：
+  - 公开 `check_workspace(workspace, checks)`，`run_task` 与测试共用同一套检查逻辑
+  - 参数化元测试：13 个内置任务在种子工作区上都必须至少有一个检查项失败，防止平凡任务虚高通过率
+  - 3 个跨文件难题（TTL 边界根因、CLI 新增 flag、解除循环导入）只做行为级检查（测试套件 + CLI 实际输出/退出码），不绑定实现文本；各配一份 `FakeProvider` 脚本化参考解，离线跑通完整循环
+  - 真实模型基线重跑：`deepseek-chat` 12/13，唯一失败 `fix-boundary-case` 是「检查全过但 8 轮 max_turns 耗尽」，如实保留在 README 与基线 JSON 中，说明评测同时度量「做对」与「及时收尾」
+- **Python 3.13**：新增 Ubuntu × 3.13 的 `test-py313` job（原 3 OS × 3.12 的 `test (os)` 名称保持不变，兼容仓库 ruleset 的必需检查）；本地用 uv 隔离环境验证 3.13 下 387 passed, 9 skipped
+- **可复现演示**：`scripts/render_demo.py` 启动本地 mock SSE 模型并运行真实 CLI 子进程，把转录文本渲染为 `docs/demo.svg`，不依赖网络与 API Key
+
 ## 错误处理约定
 
 - 工具业务错误（文件不存在、替换不唯一、命令非零退出、超时、MCP 错误）作为 `AgentToolResult(is_error=True)` 回传给模型
@@ -226,11 +248,11 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
 - 会话加密、全文搜索与导出尚未提供
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
-- 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等多 Provider 适配
+- 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
 - token 估算按字符近似，不引入精确 tokenizer，也没有成本/预算统计
 - 流中断不续传；请求失败按重试策略整体重发
 - shell 补全、Windows `readline` 上下键历史未提供（保持运行时依赖仅 `httpx` + `rich`）
-- CI 仅验证 Python 3.12；3.13 / 3.14 矩阵暂未纳入门禁
+- CI 覆盖 Ubuntu / Windows / macOS × Python 3.12 与 Ubuntu × Python 3.13；3.14 暂未纳入门禁
 
 ## 后续可以怎么演进
 

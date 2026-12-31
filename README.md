@@ -2,7 +2,26 @@
 
 [English](README.en.md) | 简体中文
 
-一个从零写的 Python Coding Agent：流式调用 OpenAI 兼容模型，在「模型 ↔ 工具」循环里读写文件、执行命令，用带分支的 append-only JSONL 会话树持久化，支持上下文压缩、工具审批、Skills / 提示模板、子 Agent、MCP stdio 工具，以及内置评测。
+[![CI](https://github.com/li202412/mini-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/li202412/mini-agent/actions/workflows/ci.yml)
+[![Security](https://github.com/li202412/mini-agent/actions/workflows/security.yml/badge.svg)](https://github.com/li202412/mini-agent/actions/workflows/security.yml)
+[![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)](#开发)
+[![mypy](https://img.shields.io/badge/mypy-strict-2a6db2.svg)](#开发)
+[![coverage](https://img.shields.io/badge/coverage-93.8%25-brightgreen.svg)](#开发)
+[![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+**不依赖任何 Agent 框架，从零写一个能实际干活的终端 Coding Agent。** 流式调用 OpenAI 兼容模型，在「模型 ↔ 工具」循环里读写文件、执行命令；会话是可分支的 append-only JSONL 树；审批、命令策略、路径边界与审计日志分层防护；内置评测集既能跑真实模型，也能离线验证「任务种子必失败、参考解必通过」。
+
+| 可核对的数字 | 证据 |
+| --- | --- |
+| **387 个测试通过、覆盖率 93.8%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
+| **三平台 CI 全绿**：Ubuntu / Windows / macOS × Python 3.12，外加 Ubuntu × Python 3.13 | `.github/workflows/ci.yml` |
+| **13 个真实模型评测任务**：deepseek-chat 实测 **12/13**（63 轮、103k tokens、58.6s） | [`docs/eval-baseline-deepseek-chat.json`](docs/eval-baseline-deepseek-chat.json) |
+| **三层包单向依赖**：`mini_coding → mini_ai → mini_agent`，内核零第三方依赖，AST 测试守护 | `tests/test_architecture.py` |
+| **安全边界有回归测试**：路径穿越 / symlink 逃逸 / 命令策略 / 审计脱敏 | `tests/test_path_safety.py` 等 |
+
+![mini-agent 终端演示](docs/demo.svg)
+
+<sub>演示由 `uv run python scripts/render_demo.py` 驱动真实 CLI + 本地 mock 模型生成，无网络访问。</sub>
 
 工程上拆成三个包，依赖方向单向、边界由测试守护：
 
@@ -14,7 +33,10 @@
 
 > 设计思想参考了 Pi / Tau 一类 Agent 框架（循环内核、流式事件、工具协议、会话树、分层依赖），代码为独立实现，未复制上游源码。
 
-## 特性
+## 核心特性
+
+<details>
+<summary>展开完整特性清单（24 项）</summary>
 
 - **三包分层**：`mini_agent` 零外部依赖，`tests/test_architecture.py` 用 AST 断言内核不 import `rich`/`httpx`/`mini_ai`/`mini_coding`
 - **流式事件**：文本、思考（`reasoning_content`）、工具调用全部流式解析；Agent 事件与 Provider 事件分层
@@ -28,16 +50,27 @@
 - **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览；`a` 对 `bash` 只记住当前命令，其他工具记住工具名
 - **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.mini-agent/audit.jsonl`（含 `call_id` / `session_id`、脱敏、5MB 轮转保留 `.1`–`.3` 三份备份、`0o600` 权限）
 - **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移；`mini sessions --prune [--keep N]` 清理旧会话（同时清理 `sessions/subagents/` 子 Agent 会话）
-- **健壮性与安全边界**：`write` / `edit` / 历史 / eval 保存 / 会话 header 全部原子写；错误信息与审计日志统一脱敏（`mini_ai.redact`，不全局改写模型输出与工具正文）；`read` 流式检测全文件 NUL；MCP 工具输出上限 20000 字符（保留头尾）；REPL 历史额外限制 256KB；POSIX 下 `config.toml` 权限过宽时打印 `chmod 600` 警告；端点拒绝 `stream_options` 时自动降级重试一次
+- **健壮性与安全边界**：`write` / `edit` / 历史 / eval 保存 / 会话 header 全部原子写；错误信息与审计日志统一脱敏（`mini_ai.redact`，不全局改写模型输出与工具正文）；`read` / `write` / `edit` / `glob` / `grep` 一律拒绝解析后落到工作区外的路径（含 symlink 逃逸）；`read` 流式检测全文件 NUL；MCP 工具输出上限 20000 字符（保留头尾）；REPL 历史额外限制 256KB；POSIX 下 `config.toml` 权限过宽时打印 `chmod 600` 警告；端点拒绝 `stream_options` 时自动降级重试一次
 - **CLI 体验**：主命令与 `mini eval` 支持 `--config PATH`；`mini doctor [--config] [--cwd] [--json]` 一键检查 Python、配置、API Key、工作区、信任、状态目录与 MCP 配置
 - **上下文压缩**：token 估算触发阈值，旧消息摘要为一条消息并追加 `compaction` 条目，切分点不拆开 tool_call 与结果；最新消息超预算时仍总结更早消息
 - **系统提示词确定性拼装**：base → 工作区/平台 → 工具约定 → AGENTS.md → Skills 索引
 - **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源（含 `.mcp.json`）需信任
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离；配置解析失败有 warning，错误信息附带 stderr 尾部
-- **评测体系**：10 个内置 TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计，支持 `--save` 保存基线与 `--compare` 对比（表格 / JSON）；仓库附带 `deepseek-chat` 基线
-- **可测试性**：367 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`，另有真实 CLI 子进程 E2E（本地 mock SSE Server）；覆盖率门槛 90%，mypy 严格检查 `src` 与 `tests`
-- **工程治理**：`Makefile`（`make gate`）、pre-commit、GitHub Actions CI（Ubuntu / Windows / macOS + 版本一致性 + wheel smoke + actionlint）、Security workflow（bandit / pip-audit / gitleaks）、CODE_OF_CONDUCT / CODEOWNERS、双语文档
+- **评测体系**：13 个内置 TOML 任务（10 个核心任务 + 3 个跨文件难题），`mini eval` 输出 rich 表格或 `--json`，支持 `--save` 基线与 `--compare` 对比；评测集带元测试：种子必失败、参考解必通过（离线 `FakeProvider` 可复现）；仓库附带 `deepseek-chat` 实测基线（12/13）
+- **可测试性**：387 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`，另有真实 CLI 子进程 E2E（本地 mock SSE Server）与 symlink 逃逸回归测试；覆盖率门槛 90%，mypy 严格检查 `src` 与 `tests`
+- **工程治理**：`Makefile`（`make gate`）、pre-commit、GitHub Actions CI（Ubuntu / Windows / macOS × Python 3.12 + Ubuntu × Python 3.13 + 版本一致性 + wheel smoke + actionlint）、Security workflow（bandit / pip-audit / gitleaks）、CODE_OF_CONDUCT / CODEOWNERS、双语文档
+
+</details>
+
+## 四个值得深挖的取舍
+
+1. **并行工具调度的三步拆分**：审批串行、工具并发、结果严格按原始调用序回填；取消用 `asyncio.wait(..., FIRST_COMPLETED)` 与工具任务竞速，未开始的调用补 `Cancelled before execution.` 保证历史合法
+2. **append-only 会话树**：所有 entry 带 `id/parent_id`，`/fork` 只追加不改写；压缩是追加 `compaction` 条目而不是覆盖文件，分叉后互不影响；加载时修复悬空 tool_call
+3. **安全分层而非单点检查**：路径解析拒绝 `../` 与 symlink 逃逸（含 `grep` 遍历），审批 / 命令策略 / 项目信任 / 审计脱敏各司其职，并明确「护栏不是沙箱」的边界
+4. **评测集自证有效**：每个任务的种子必须让至少一个检查项失败，参考解必须通过；真实模型基线与 `--compare` 可做回归对比
+
+展开阐述见 [`docs/design.md`](docs/design.md)。
 
 ## 架构
 
@@ -345,7 +378,15 @@ MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（�
 
 ## 评测
 
-内置 10 个任务（`src/mini_coding/evals/tasks/*.toml`）：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件、删除未使用函数、按测试新建模块、修复跨包导入。
+内置 13 个任务（`src/mini_coding/evals/tasks/*.toml`）。10 个核心任务覆盖：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件、删除未使用函数、按测试新建模块、修复跨包导入。另有 3 个跨文件难题，检查项全部基于行为而非文本匹配：
+
+| 难题任务 | 考察点 | 行为级检查 |
+| --- | --- | --- |
+| `fix-cache-expiry` | 跨 `cache.py` / `expiry.py` 定位 TTL 边界根因 | `python -m pytest -q` 全绿，且错误比较式不再存在 |
+| `add-upper-flag` | 给 argparse CLI 加 `-u / --upper` 且不改默认行为 | 测试套件 + `python -m app hello --upper` 实际输出 `HELLO` |
+| `break-import-cycle` | 解除 `models.py` ↔ `serializer.py` 循环导入并保持公有行为 | 测试套件 + `python demo.py` 正常退出 |
+
+评测集自带质量约束（`tests/test_eval_quality.py`）：每个内置任务在种子工作区上**必须至少失败一个检查项**，避免平凡任务虚高通过率；3 个难题各有一份参考解，用 `FakeProvider` 脚本化跑完完整 Agent 循环验证可解，全程离线、不花 token。
 
 ```bash
 uv run mini eval                                  # rich 表格 + 汇总
@@ -357,7 +398,7 @@ uv run mini eval --compare eval-baseline.json     # 与基线对比（表格）
 uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 ```
 
-示例输出：
+示例输出（示意，非真实运行）：
 
 ```
              mini-agent evals
@@ -372,22 +413,25 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 3/4 passed  tokens=9436  time=18.10s
 ```
 
-真实模型实测（`deepseek-chat`，2026-12-31，内置 10 个任务）：
+真实模型实测（`deepseek-chat`，2026-12-31，13 个任务，基线见 `docs/eval-baseline-deepseek-chat.json`）：
 
 | 任务 | 结果 | 轮数 | tokens | 耗时 |
 | --- | --- | --- | --- | --- |
-| `add-function-and-use` | passed | 5 | 6943 | 4.09s |
-| `create-config` | passed | 2 | 2364 | 1.22s |
-| `create-helper-module` | passed | 3 | 4051 | 2.99s |
-| `fix-boundary-case` | passed | 7 | 13234 | 8.71s |
-| `fix-failing-test` | passed | 5 | 6697 | 4.08s |
-| `fix-import` | passed | 4 | 5227 | 2.82s |
-| `fix-off-by-one` | passed | 4 | 5075 | 2.98s |
-| `remove-unused-function` | passed | 5 | 6877 | 4.07s |
-| `rename-function` | passed | 5 | 7186 | 4.76s |
-| `search-and-report` | passed | 6 | 9526 | 5.53s |
+| `add-function-and-use` | passed | 4 | 5732 | 3.33s |
+| `add-upper-flag` | passed | 5 | 7994 | 4.05s |
+| `break-import-cycle` | passed | 5 | 8343 | 4.78s |
+| `create-config` | passed | 2 | 2424 | 1.34s |
+| `create-helper-module` | passed | 5 | 6832 | 4.67s |
+| `fix-boundary-case` | failed | 8 | 19389 | 10.84s |
+| `fix-cache-expiry` | passed | 6 | 12119 | 7.91s |
+| `fix-failing-test` | passed | 6 | 9857 | 5.61s |
+| `fix-import` | passed | 4 | 5385 | 3.07s |
+| `fix-off-by-one` | passed | 3 | 3777 | 1.73s |
+| `remove-unused-function` | passed | 5 | 7234 | 3.77s |
+| `rename-function` | passed | 5 | 7327 | 4.23s |
+| `search-and-report` | passed | 5 | 6738 | 3.26s |
 
-10/10 passed，总计 67180 tokens、41.25s。结果已保存为 `docs/eval-baseline-deepseek-chat.json`，可在配置好模型的终端运行 `uv run mini eval --compare docs/eval-baseline-deepseek-chat.json` 与基线对比；重跑全量评测需要开发环境（含 `pytest`，`fix-failing-test` 等任务会执行 `python -m pytest`）以及可用的模型配置（环境变量或 `config.toml`）。
+12/13 passed，总计 103151 tokens、58.59s。唯一失败 `fix-boundary-case` 值得记录：两项检查实际都已通过，但 Agent 修完后没有及时收尾，8 轮 `max_turns` 耗尽，`stop_reason != completed` 被判失败 —— 暴露的是「改对了但不会停」的行为问题，比一张全绿截图更有信息量。新增的 3 个难题本次全部通过（5–6 轮）。结果已保存为 `docs/eval-baseline-deepseek-chat.json`，可在配置好模型的终端运行 `uv run mini eval --compare docs/eval-baseline-deepseek-chat.json` 与基线对比；重跑全量评测需要开发环境（含 `pytest`，部分任务会执行 `python -m pytest`）以及可用的模型配置（环境变量或 `config.toml`）。
 
 任务文件格式：
 
@@ -464,7 +508,7 @@ uv build
 make gate
 ```
 
-测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server，`tests/test_e2e.py` 用真实 CLI 子进程 + 本地 mock SSE Server。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 90%。
+测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server，`tests/test_e2e.py` 用真实 CLI 子进程 + 本地 mock SSE Server，`tests/test_path_safety.py` 覆盖 symlink 逃逸边界，`tests/test_eval_quality.py` 守护评测集本身的有效性。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 90%；CI 在 Ubuntu / Windows / macOS × Python 3.12 上运行并额外跑 Ubuntu × Python 3.13，本地已验证 3.13 同样 387 passed。
 
 可选安装 pre-commit（提交时运行 ruff/mypy，推送前运行 pytest）：
 
@@ -487,12 +531,12 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 
 ## 发布
 
-仓库地址：<https://github.com/li202412/mini-agent>。本轮只完成仓库上传与 CI 准备，**未执行**打 tag / GitHub Release / PyPI 发布，后续手动步骤：
+仓库地址：<https://github.com/li202412/mini-agent>。`0.6.0` 已上传仓库与 CI，`0.7.0` 变更（symlink 边界加固、评测难题与元测试、Python 3.13、README 重做）在当前分支完成但**尚未**打 tag / Release / 发 PyPI，后续手动步骤：
 
 1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件（CI 会校验两者一致）。
 2. 更新 `CHANGELOG.md`，提交变更。
 3. 在 PyPI 配置 trusted publishing：owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`。
-4. 打 tag 并推送：`git tag v0.6.0 && git push origin v0.6.0`。
+4. 打 tag 并推送：`git tag v0.7.0 && git push origin v0.7.0`。
 5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）三者一致，再构建并通过 PyPI trusted publishing 发布。
 6. 发布完成后验证 `uv tool install mini-agent` 与 `mini --version`。
 
@@ -519,6 +563,9 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 - [x] 0.5.0 质量加固：信任/策略/审计/流式错误边界、工具与压缩健壮性、Provider 客户端复用与超时配置、MCP 诊断与评测校验、会话清理
 - [x] 工程治理：CHANGELOG / CONTRIBUTING / SECURITY / Issue 与 PR 模板 / Dependabot / 覆盖率门槛 / wheel smoke
 - [x] 0.6.0 健壮性与发布准备：原子写统一、共享脱敏、MCP 输出上限、全文件 NUL 检测、审计多备份、history 字节上限、配置权限警告、`stream_options` 自动降级、子 Agent 会话清理、`mini doctor`、`--config`、E2E 测试、覆盖率 90%、安全扫描 workflow、双语文档、GitHub 公开仓库
+- [x] 0.7.0 竞争力加固：`grep` symlink 逃逸修复 + 路径边界回归测试、3 个跨文件难题与评测集元测试（种子必失败 / 参考解必通过）、deepseek-chat 13 任务基线重跑、Python 3.13 矩阵、可复现终端演示、README 首屏重做
+- [ ] 发布 0.7.0：打 tag、GitHub Release、PyPI trusted publishing 首发
+- [ ] 若继续演进：可选的 Anthropic 原生 Provider、容器化受限执行后端、真实 tokenizer 与成本统计
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构
@@ -565,21 +612,26 @@ mini-agent/
 │       ├── system_prompt.py   # 系统提示词拼装
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
-│       └── evals/             # 评测：models / loader / runner / 10 个内置任务
-├── tests/                     # 367 个 pytest 用例（含真实 CLI 子进程 E2E）
+│       └── evals/             # 评测：models / loader / runner / 13 个内置任务（10 核心 + 3 跨文件难题）
+├── tests/                     # 387 个 pytest 用例（含真实 CLI 子进程 E2E）
 │   ├── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
 │   ├── test_doctor.py         # mini doctor 各状态与 --json
-│   └── test_e2e.py            # 子进程 + 本地 mock SSE Server
+│   ├── test_e2e.py            # 子进程 + 本地 mock SSE Server
+│   ├── test_path_safety.py    # 路径边界回归：symlink 逃逸 / 工作区外条目过滤
+│   └── test_eval_quality.py   # 评测集元测试：种子必失败、参考解必通过
+├── scripts/
+│   └── render_demo.py         # 真实 CLI + 本地 mock 模型，生成 docs/demo.svg
 ├── docs/
-│   ├── design.md              # 设计说明与取舍
-│   └── eval-baseline-deepseek-chat.json  # deepseek-chat 10 任务基线
+│   ├── design.md              # 设计说明与取舍（含核心决策速查）
+│   ├── demo.svg               # README 终端演示（可复现）
+│   └── eval-baseline-deepseek-chat.json  # deepseek-chat 13 任务基线（12/13）
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   ├── dependabot.yml         # uv 与 github-actions 每周更新
 │   └── workflows/
-│       ├── ci.yml             # Ubuntu + Windows + macOS：版本一致性 / lint / format / mypy / pytest + 覆盖率 / build / wheel smoke / actionlint
+│       ├── ci.yml             # Ubuntu / Windows / macOS × Python 3.12 + Ubuntu × Python 3.13：版本一致性 / lint / format / mypy / pytest + 覆盖率 / build / wheel smoke / actionlint
 │       ├── security.yml       # bandit / pip-audit / gitleaks（push、PR、每周、手动）
 │       └── publish.yml        # release 时校验 tag + pyproject + __version__ 并发布到 PyPI
 ├── .pre-commit-config.yaml

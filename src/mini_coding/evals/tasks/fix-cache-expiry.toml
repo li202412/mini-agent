@@ -1,0 +1,62 @@
+[task]
+id = "fix-cache-expiry"
+prompt = "Users report that cached values are still returned after their TTL has elapsed, and test_cache.py has a failing boundary test. Trace the bug across cache.py and expiry.py, fix the root cause, and make the whole test suite pass."
+max_turns = 8
+
+[files]
+"expiry.py" = """
+def is_expired(created_at, ttl, now):
+    return now - created_at < ttl
+"""
+"cache.py" = """
+from expiry import is_expired
+
+
+class Cache:
+    def __init__(self, ttl):
+        self.ttl = ttl
+        self._items = {}
+
+    def set(self, key, value, now):
+        self._items[key] = (value, now)
+
+    def get(self, key, now):
+        if key not in self._items:
+            return None
+        value, created_at = self._items[key]
+        if is_expired(created_at, self.ttl, now):
+            del self._items[key]
+            return None
+        return value
+"""
+"test_cache.py" = """
+from cache import Cache
+
+
+def test_returns_value_before_expiry():
+    cache = Cache(ttl=10)
+    cache.set("k", "v", now=0)
+    assert cache.get("k", now=9) == "v"
+
+
+def test_expires_exactly_at_ttl():
+    cache = Cache(ttl=10)
+    cache.set("k", "v", now=0)
+    assert cache.get("k", now=10) is None
+
+
+def test_expired_entry_is_evicted():
+    cache = Cache(ttl=5)
+    cache.set("k", "v", now=0)
+    assert cache.get("k", now=6) is None
+    assert "k" not in cache._items
+"""
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"
+
+[[checks]]
+type = "file_not_contains"
+path = "expiry.py"
+text = "now - created_at < ttl"

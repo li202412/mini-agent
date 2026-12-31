@@ -87,7 +87,7 @@ async def run_task(
         finally:
             await stream.aclose()
         duration = time.perf_counter() - started
-        checks = tuple([await _run_check(workspace, check) for check in task.checks])
+        checks = await check_workspace(workspace, task.checks)
         passed = error is None and stop_reason == "completed" and all(c.passed for c in checks)
         return EvalResult(
             task_id=task.id,
@@ -370,6 +370,15 @@ def _write_seed_files(workspace: Path, files: dict[str, str]) -> None:
         if not target.is_relative_to(workspace):
             raise ValueError(f"seed file escapes workspace: {name}")
         atomic_write_text(target, content)
+
+
+async def check_workspace(workspace: Path, checks: Sequence[EvalCheck]) -> tuple[CheckResult, ...]:
+    """Evaluate ``checks`` against ``workspace`` without running the model.
+
+    Exposed so callers and the test suite can verify task seeds and solutions
+    directly instead of only through a full agent run.
+    """
+    return tuple([await _run_check(workspace, check) for check in checks])
 
 
 async def _run_check(workspace: Path, check: EvalCheck) -> CheckResult:

@@ -3,13 +3,13 @@
     "task_id": "add-function-and-use",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 5,
+    "turns": 4,
     "usage": {
-      "input_tokens": 6546,
-      "output_tokens": 397,
-      "total": 6943
+      "input_tokens": 5380,
+      "output_tokens": 352,
+      "total": 5732
     },
-    "duration_seconds": 4.093,
+    "duration_seconds": 3.33,
     "error": null,
     "checks": [
       {
@@ -30,16 +30,66 @@
     ]
   },
   {
+    "task_id": "add-upper-flag",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 5,
+    "usage": {
+      "input_tokens": 7587,
+      "output_tokens": 407,
+      "total": 7994
+    },
+    "duration_seconds": 4.051,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -c \"import subprocess, sys; out = subprocess.check_output([sys.executable, '-m', 'app', 'hello', '--upper']); assert out.decode().strip() == 'HELLO', out\"",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "break-import-cycle",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 5,
+    "usage": {
+      "input_tokens": 7878,
+      "output_tokens": 465,
+      "total": 8343
+    },
+    "duration_seconds": 4.775,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python demo.py",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
     "task_id": "create-config",
     "passed": true,
     "stop_reason": "completed",
     "turns": 2,
     "usage": {
-      "input_tokens": 2259,
-      "output_tokens": 105,
-      "total": 2364
+      "input_tokens": 2326,
+      "output_tokens": 98,
+      "total": 2424
     },
-    "duration_seconds": 1.216,
+    "duration_seconds": 1.338,
     "error": null,
     "checks": [
       {
@@ -58,13 +108,13 @@
     "task_id": "create-helper-module",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 3,
+    "turns": 5,
     "usage": {
-      "input_tokens": 3839,
-      "output_tokens": 212,
-      "total": 4051
+      "input_tokens": 6563,
+      "output_tokens": 269,
+      "total": 6832
     },
-    "duration_seconds": 2.987,
+    "duration_seconds": 4.67,
     "error": null,
     "checks": [
       {
@@ -86,15 +136,15 @@
   },
   {
     "task_id": "fix-boundary-case",
-    "passed": true,
-    "stop_reason": "completed",
-    "turns": 7,
+    "passed": false,
+    "stop_reason": "max_turns",
+    "turns": 8,
     "usage": {
-      "input_tokens": 12438,
-      "output_tokens": 796,
-      "total": 13234
+      "input_tokens": 18342,
+      "output_tokens": 1047,
+      "total": 19389
     },
-    "duration_seconds": 8.712,
+    "duration_seconds": 10.841,
     "error": null,
     "checks": [
       {
@@ -110,16 +160,41 @@
     ]
   },
   {
+    "task_id": "fix-cache-expiry",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 6,
+    "usage": {
+      "input_tokens": 11309,
+      "output_tokens": 810,
+      "total": 12119
+    },
+    "duration_seconds": 7.908,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "expiry.py does not contain 'now - created_at < ttl'",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
     "task_id": "fix-failing-test",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 5,
+    "turns": 6,
     "usage": {
-      "input_tokens": 6435,
-      "output_tokens": 262,
-      "total": 6697
+      "input_tokens": 9499,
+      "output_tokens": 358,
+      "total": 9857
     },
-    "duration_seconds": 4.082,
+    "duration_seconds": 5.614,
     "error": null,
     "checks": [
       {
@@ -140,11 +215,11 @@
     "stop_reason": "completed",
     "turns": 4,
     "usage": {
-      "input_tokens": 5016,
-      "output_tokens": 211,
-      "total": 5227
+      "input_tokens": 5172,
+      "output_tokens": 213,
+      "total": 5385
     },
-    "duration_seconds": 2.825,
+    "duration_seconds": 3.07,
     "error": null,
     "checks": [
       {
@@ -163,13 +238,13 @@
     "task_id": "fix-off-by-one",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 4,
+    "turns": 3,
     "usage": {
-      "input_tokens": 4840,
-      "output_tokens": 235,
-      "total": 5075
+      "input_tokens": 3623,
+      "output_tokens": 154,
+      "total": 3777
     },
-    "duration_seconds": 2.976,
+    "duration_seconds": 1.727,
     "error": null,
     "checks": [
       {
@@ -190,11 +265,11 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 6580,
-      "output_tokens": 297,
-      "total": 6877
+      "input_tokens": 6932,
+      "output_tokens": 302,
+      "total": 7234
     },
-    "duration_seconds": 4.07,
+    "duration_seconds": 3.774,
     "error": null,
     "checks": [
       {
@@ -220,11 +295,11 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 6742,
-      "output_tokens": 444,
-      "total": 7186
+      "input_tokens": 6906,
+      "output_tokens": 421,
+      "total": 7327
     },
-    "duration_seconds": 4.761,
+    "duration_seconds": 4.226,
     "error": null,
     "checks": [
       {
@@ -253,13 +328,13 @@
     "task_id": "search-and-report",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 5,
     "usage": {
-      "input_tokens": 9118,
-      "output_tokens": 408,
-      "total": 9526
+      "input_tokens": 6506,
+      "output_tokens": 232,
+      "total": 6738
     },
-    "duration_seconds": 5.531,
+    "duration_seconds": 3.261,
     "error": null,
     "checks": [
       {

@@ -17,3 +17,6 @@ requirements-audit.txt
 
 # Local sessions
 .mini-agent/
+
+# WorkBuddy project data
+.workbuddy/
