@@ -36,6 +36,7 @@ _KNOWN_KEYS = frozenset(
         "agents_md",
         "approval",
         "parallel_tools",
+        "wrap_up_final_turn",
         "mcp_servers",
         "policy",
         "audit_log",
@@ -78,6 +79,7 @@ class FileConfig:
     agents_md: bool | None = None
     approval: str | None = None
     parallel_tools: bool | None = None
+    wrap_up_final_turn: bool | None = None
     policy: CommandPolicy = field(default_factory=CommandPolicy)
     audit_log: bool | None = None
     sandbox: str | None = None
@@ -117,6 +119,7 @@ def load_config_file(path: Path | None = None) -> FileConfig:
         agents_md=_optional_bool(data, "agents_md"),
         approval=_optional_approval(data),
         parallel_tools=_optional_bool(data, "parallel_tools"),
+        wrap_up_final_turn=_optional_bool(data, "wrap_up_final_turn"),
         policy=_parse_policy(data.get("policy")),
         audit_log=_optional_bool(data, "audit_log"),
         sandbox=_optional_sandbox(data),

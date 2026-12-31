@@ -35,8 +35,10 @@ class Variant:
     description: str = ""
     compaction_enabled: bool = True
     parallel_tool_calls: bool = True
+    wrap_up_final_turn: bool = True
     context_limit: int | None = None
     compact_threshold: float | None = None
+    max_turns: int | None = None
     model: str | None = None
     repeats: int = 1
 
@@ -50,8 +52,10 @@ class Variant:
         return EvalOptions(
             compaction_enabled=self.compaction_enabled,
             parallel_tool_calls=self.parallel_tool_calls,
+            wrap_up_final_turn=self.wrap_up_final_turn,
             context_limit=self.context_limit,
             compact_threshold=self.compact_threshold,
+            max_turns=self.max_turns,
         )
 
 

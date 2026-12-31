@@ -366,3 +366,17 @@ def test_eval_cli_passes_pricing_overrides(
     payload = json.loads(capsys.readouterr().out)
     assert code == 1
     assert payload[0]["cost_usd"] == pytest.approx(0.00105)
+
+
+def test_config_file_wrap_up_final_turn(tmp_path: Path) -> None:
+    config = tmp_path / "config.toml"
+    config.write_text("wrap_up_final_turn = false\n", encoding="utf-8")
+    assert load_settings(env={}, config_path=config).wrap_up_final_turn is False
+
+    missing = tmp_path / "missing.toml"
+    assert load_settings(env={}, config_path=missing).wrap_up_final_turn is True
+
+    bad = tmp_path / "bad.toml"
+    bad.write_text('wrap_up_final_turn = "no"\n', encoding="utf-8")
+    with pytest.raises(ConfigError, match="wrap_up_final_turn must be true or false"):
+        load_settings(env={}, config_path=bad)

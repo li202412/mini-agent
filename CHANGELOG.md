@@ -5,6 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Final-turn wrap-up (spec: `docs/specs/0001-final-turn-wrap-up.md`): `AgentHarnessConfig.wrap_up_final_turn` (kernel default on), `Settings` / `config.toml` `wrap_up_final_turn`, `EvalOptions.wrap_up_final_turn`, `Variant.wrap_up_final_turn`. On the final allowed turn the loop sends `tools=[]` and appends a final-turn notice to the system prompt so the model summarises and ends with `completed` instead of exhausting `max_turns`; ignored tool calls keep the old safe behaviour.
+- `EvalOptions.max_turns` / `Variant.max_turns` budget override and ablation variants `no-wrap-up`, `tight-wrap-up`, `tight-no-wrap-up`.
+- Real evidence: default 16-task run with wrap-up scored 16/16 (76 turns, 136,581 tokens, 74.80s, $0.0425); `docs/ablation-wrap-up-deepseek.json` (normal budget: baseline 48/48 vs no-wrap-up 16/16, both 100%); `docs/ablation-wrapup-stress-deepseek.json` (`max_turns=3`: tight-wrap-up 6/16 vs tight-no-wrap-up 4/16, all `max_turns` failures removed, tokens −19.5%). Regenerated `docs/eval-baseline-deepseek-chat.json`.
+
 ## [0.9.0] - 2027-01-01
 
 ### Added

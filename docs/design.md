@@ -13,6 +13,7 @@
 | 5 | 审批走 hook、安全分层 | 审批 / 命令策略 / 项目信任 / 脱敏 / 审计各管一层，并承认不是沙箱 | 关键取舍 7、8、17 | `tests/test_approvals.py`、`test_policy.py`、`test_path_safety.py` |
 | 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
 | 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`docs/ablation-parallel-deepseek.json`、`tests/test_ablation.py` |
+| 11 | 最后一轮收尾 | 最后一轮隐藏工具+收尾提示，把「改对了但收不了尾」变成正常完成；预算压力下 6/16 vs 4/16 | 关键取舍 27 | `docs/specs/0001-final-turn-wrap-up.md`、`docs/ablation-wrapup-stress-deepseek.json`、`tests/test_loop.py` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -269,6 +270,18 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **修复 `safe_split_index` 并行结果 bug**：原实现只检查 `messages[split-1]` 是否是带 tool_calls 的 assistant，切点落在并行工具结果中间（如 `Assistant(c1,c2), ToolResult(c1), ToolResult(c2)` 从 c2 开始保留）时会把 `ToolResult(c2)` 留给 recent、把它的 call 留在 older，摘要请求与后续请求都被 provider 以 HTTP 400 拒绝。新增 `_splits_tool_exchange`：切点后首条是 `ToolResultMessage` 或切点前是带 tool_calls 的 assistant 时都继续左移，保证「call 与它的全部结果」永不被拆开；补 `test_safe_split_index_never_orphans_parallel_tool_results` 与 `test_compact_history_keeps_parallel_results_with_their_call`
 - **并行可测任务**：新增 `parallel-independent-checks`（3 个各自 `sleep(1.5)` 的 bash 调用，要求同一轮并行发出，最后写 `result.txt`）；离线参考解同时断言耗时 <4s，证明并行执行；真实模型专项消融（`docs/ablation-parallel-deepseek.json`）：baseline 3/3、均值 **4.29s**；`sequential-tools` 3/3、均值 **7.89s**（约省 2×1.5s），tokens/成本/通过率一致
 - **16 任务全量消融重跑**（`docs/ablation-deepseek-chat.json`）：baseline ×3 = 47/48（97.9% ±2.9pp）；`no-compaction` 15/16；`aggressive-compaction(context_limit=200)` 11/16（68.8%，tokens +44%、耗时 +183%、单次成本 +62%，失败全部 `max_turns`）；`sequential-tools` 15/16；`reasoner` 14/16（87.5%，tokens +26%、单次成本 ≈2.7×）。所有失败均为 `max_turns`：改对了但收不了尾仍是主因；决策是默认阈值和并行开关都保持不动，mid-loop 压缩只在真实长会话接近阈值时生效
+
+### 27. 最后一轮收尾（final-turn wrap-up）
+
+- **问题证据**：0.9.0 的 16 任务消融里所有失败都是 `max_turns`，且检查项通常已经通过——模型「改对了但收不了尾」。规格见 `docs/specs/0001-final-turn-wrap-up.md`（备选：调大 max_turns / steering 提示 / 最后一轮禁工具；选第三种）
+- **内核实现**：`run_agent_loop` / `AgentHarnessConfig` 新增 `wrap_up_final_turn: bool = True`；当 `turn == max_turns` 且开关开启时，请求改为 `tools=[]` 且 `system_prompt += FINAL_TURN_NOTICE`（「这是最后一轮，没有工具可用，请总结已完成/剩余工作并给出最终回答」）。若模型仍返回 tool_calls，沿用原逻辑执行并在循环结束返回 `max_turns`，不崩溃、历史保持合法（`tests/test_loop.py` 三个用例覆盖）
+- **配置透传**：`Settings.wrap_up_final_turn`（`config.toml` 键、默认 true）→ `CodingSession` → harness config；`EvalOptions.wrap_up_final_turn` / `Variant.wrap_up_final_turn`；`EvalOptions.max_turns` / `Variant.max_turns` 支持预算压力实验；脚本内置 `no-wrap-up`、`tight-wrap-up`、`tight-no-wrap-up`
+- **实测**（deepseek-chat，2026-12-31/2027-01-01）：
+  - 默认 16 任务全量：**16/16**，76 轮、136,581 tokens、74.80s、$0.0425（上一轮收尾前 15/16 `fix-cache-expiry` `max_turns`）
+  - 正常预算消融（`docs/ablation-wrap-up-deepseek.json`）：baseline ×3 = 48/48（100% ±0.0pp）vs `no-wrap-up` 16/16（100%）——本轮无任务耗尽轮数，测不出差异，也没有回退（tokens +2% 噪声）
+  - 预算压力（`max_turns=3`，`docs/ablation-wrapup-stress-deepseek.json`）：`tight-wrap-up` **6/16（37.5%）** vs `tight-no-wrap-up` **4/16（25.0%）**；收尾开启的失败中已无 `max_turns`（全变成检查未通过），关闭时 8 个失败全是 `max_turns`；tokens 3570 vs 4436（−19.5%），成本 $0.0189 vs $0.0222（−15%）
+  - 结论：机制只在预算真正触底时生效，默认开启、长预算无副作用
+- **局限**：最后一轮禁工具意味着还差最后一次修改的任务无法在最后轮完成（旧行为同样 `max_turns` 失败，但至少现在能保留已完成修改并总结）；效果依赖任务确实会触底，正常预算下需要靠压力实验或长会话任务才能观测
 
 ## 错误处理约定
 

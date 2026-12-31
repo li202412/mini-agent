@@ -1,0 +1,150 @@
+[
+  {
+    "variant": "tight-wrap-up",
+    "description": "max_turns capped at 3, final-turn wrap-up on",
+    "task_count": 16,
+    "repeats": 1,
+    "runs": 16,
+    "passed": 6,
+    "pass_rate": 0.375,
+    "repeat_pass_rates": [
+      0.375
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 2.938,
+    "mean_tokens": 3569.56,
+    "mean_duration_seconds": 2.346,
+    "total_cost_usd": 0.018883,
+    "failures": [
+      {
+        "task_id": "add-function-and-use",
+        "repeat": 1,
+        "reason": "strings.py contains 'def whisper(': missing text: 'def whisper('; main.py contains 'whisper(': missing text: 'whisper('"
+      },
+      {
+        "task_id": "add-upper-flag",
+        "repeat": 1,
+        "reason": "command succeeds: python -m pytest -q:         self._print_message(message, _sys.stderr)\r\n>       _sys.exit(status)\r\nE       SystemExit: 2\r\n\r\n..\\..\\..\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\Lib\\argparse.py:2637: SystemExit\r\n---------------------------- Captured stderr call -----------------------------\r\nusage: app [-h] text\r\napp: error: unrecognized arguments: --upper\r\n____________________________ test_upper_short_flag ____________________________\r\n\r\ncapsys = <_pytest.capture.CaptureFixture object at 0x000002BE053B3140>\r\n\r\n    def test_upper_short_flag(capsys):\r\n>       main([\"hello\", \"-u\"])\r\n\r\ntest_app.py:15: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\napp\\__main__.py:13: in main\r\n    args = build_parser().parse_args(argv)\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n..\\..\\..\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\Lib\\argparse.py:1908: in parse_args\r\n    self.error(msg)\r\n..\\..\\..\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\Lib\\argparse.py:2650: in error\r\n    self.exit(2, _('%(prog)s: error: %(message)s\\n') % args)\r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\nself = ArgumentParser(prog='app', usage=None, description=None, formatter_class=<class 'argparse.HelpFormatter'>, conflict_handler='error', add_help=True)\r\nstatus = 2, message = 'app: error: unrecognized arguments: -u\\n'\r\n\r\n    def exit(self, status=0, message=None):\r\n        if message:\r\n            self._print_message(message, _sys.stderr)\r\n>       _sys.exit(status)\r\nE       SystemExit: 2\r\n\r\n..\\..\\..\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\Lib\\argparse.py:2637: SystemExit\r\n---------------------------- Captured stderr call -----------------------------\r\nusage: app [-h] text\r\napp: error: unrecognized arguments: -u\r\n=========================== short test summary info ===========================\r\nFAILED test_app.py::test_upper_flag - SystemExit: 2\r\nFAILED test_app.py::test_upper_short_flag - SystemExit: 2\r\n2 failed, 1 passed in 0.14s; command succeeds: python -c \"import subprocess, sys; out = subprocess.check_output([sys.executable, '-m', 'app', 'hello', '--upper']); assert out.decode().strip() == 'HELLO', out\": usage: app [-h] text\r\napp: error: unrecognized arguments: --upper\r\nTraceback (most recent call last):\r\n  File \"<string>\", line 1, in <module>\r\n  File \"C:\\Users\\李宝贵\\AppData\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\Lib\\subprocess.py\", line 466, in check_output\r\n    return run(*popenargs, stdout=PIPE, timeout=timeout, check=True,\r\n           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\r\n  File \"C:\\Users\\李宝贵\\AppData\\Roaming\\uv\\python\\cpython-3.12-windows-x86_64-none\\Lib\\subprocess.py\", line 571, in run\r\n    raise CalledProcessError(retcode, process.args,\r\nsubprocess.CalledProcessError: Command '['C:\\\\Users\\\\李宝贵\\\\Desktop\\\\学习项目\\\\mini-agent\\\\.venv\\\\Scripts\\\\python.exe', '-m', 'app', 'hello', '--upper']' returned non-zero exit status 2."
+      },
+      {
+        "task_id": "fix-boundary-case",
+        "repeat": 1,
+        "reason": "parser.py contains '<= 0': missing text: '<= 0'; command succeeds: python -m pytest -q: C:\\Users\\李宝贵\\Desktop\\学习项目\\mini-agent\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\n.F.                                                                      [100%]\r\n================================== FAILURES ===================================\r\n_____________________________ test_zero_rejected ______________________________\r\n\r\n    def test_zero_rejected():\r\n>       with pytest.raises(ValueError):\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\nE       Failed: DID NOT RAISE ValueError\r\n\r\ntest_parser.py:11: Failed\r\n=========================== short test summary info ===========================\r\nFAILED test_parser.py::test_zero_rejected - Failed: DID NOT RAISE ValueError\r\n1 failed, 2 passed in 0.07s"
+      },
+      {
+        "task_id": "fix-cache-expiry",
+        "repeat": 1,
+        "reason": "command succeeds: python -m pytest -q: re: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\nFFF                                                                      [100%]\r\n================================== FAILURES ===================================\r\n______________________ test_returns_value_before_expiry _______________________\r\n\r\n    def test_returns_value_before_expiry():\r\n        cache = Cache(ttl=10)\r\n        cache.set(\"k\", \"v\", now=0)\r\n>       assert cache.get(\"k\", now=9) == \"v\"\r\nE       AssertionError: assert None == 'v'\r\nE        +  where None = get('k', now=9)\r\nE        +    where get = <cache.Cache object at 0x000001EC49981CA0>.get\r\n\r\ntest_cache.py:7: AssertionError\r\n_________________________ test_expires_exactly_at_ttl _________________________\r\n\r\n    def test_expires_exactly_at_ttl():\r\n        cache = Cache(ttl=10)\r\n        cache.set(\"k\", \"v\", now=0)\r\n>       assert cache.get(\"k\", now=10) is None\r\nE       AssertionError: assert 'v' is None\r\nE        +  where 'v' = get('k', now=10)\r\nE        +    where get = <cache.Cache object at 0x000001EC49982150>.get\r\n\r\ntest_cache.py:13: AssertionError\r\n________________________ test_expired_entry_is_evicted ________________________\r\n\r\n    def test_expired_entry_is_evicted():\r\n        cache = Cache(ttl=5)\r\n        cache.set(\"k\", \"v\", now=0)\r\n>       assert cache.get(\"k\", now=6) is None\r\nE       AssertionError: assert 'v' is None\r\nE        +  where 'v' = get('k', now=6)\r\nE        +    where get = <cache.Cache object at 0x000001EC499839B0>.get\r\n\r\ntest_cache.py:19: AssertionError\r\n=========================== short test summary info ===========================\r\nFAILED test_cache.py::test_returns_value_before_expiry - AssertionError: asse...\r\nFAILED test_cache.py::test_expires_exactly_at_ttl - AssertionError: assert 'v...\r\nFAILED test_cache.py::test_expired_entry_is_evicted - AssertionError: assert ...\r\n3 failed in 0.09s; expiry.py does not contain 'now - created_at < ttl': unexpected text: 'now - created_at < ttl'"
+      },
+      {
+        "task_id": "fix-config-precedence",
+        "repeat": 1,
+        "reason": "command succeeds: python -m pytest -q: C:\\Users\\李宝贵\\Desktop\\学习项目\\mini-agent\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\n..F                                                                      [100%]\r\n================================== FAILURES ===================================\r\n___________________________ test_env_overrides_file ___________________________\r\n\r\n    def test_env_overrides_file():\r\n>       assert load_config({\"port\": \"7000\"}, {\"port\": 9000})[\"port\"] == \"7000\"\r\nE       AssertionError: assert 9000 == '7000'\r\n\r\ntest_config.py:13: AssertionError\r\n=========================== short test summary info ===========================\r\nFAILED test_config.py::test_env_overrides_file - AssertionError: assert 9000 ...\r\n1 failed, 2 passed in 0.07s; command succeeds: python -c \"from config import load_config; assert load_config({'port': '7000'}, {'port': 9000})['port'] == '7000'; assert load_config({}, {'host': 'db'})['host'] == 'db'\": Traceback (most recent call last):\r\n  File \"<string>\", line 1, in <module>\r\nAssertionError"
+      },
+      {
+        "task_id": "fix-failing-test",
+        "repeat": 1,
+        "reason": "calculator.py contains 'a * b': missing text: 'a * b'; command succeeds: python -m pytest -q: C:\\Users\\李宝贵\\Desktop\\学习项目\\mini-agent\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\nF                                                                        [100%]\r\n================================== FAILURES ===================================\r\n________________________________ test_multiply ________________________________\r\n\r\n    def test_multiply():\r\n>       assert multiply(3, 4) == 12\r\nE       assert 7 == 12\r\nE        +  where 7 = multiply(3, 4)\r\n\r\ntest_calculator.py:5: AssertionError\r\n=========================== short test summary info ===========================\r\nFAILED test_calculator.py::test_multiply - assert 7 == 12\r\n1 failed in 0.06s"
+      },
+      {
+        "task_id": "fix-import",
+        "repeat": 1,
+        "reason": "main.py contains 'from pkg.helper import double': missing text: 'from pkg.helper import double'; command succeeds: python main.py: Traceback (most recent call last):\r\n  File \"C:\\Users\\李宝贵\\AppData\\Local\\Temp\\mini-eval-fix-import-ihn291c_\\main.py\", line 1, in <module>\r\n    from helpers import double\r\nModuleNotFoundError: No module named 'helpers'"
+      },
+      {
+        "task_id": "fix-retry-boundary",
+        "repeat": 1,
+        "reason": "command succeeds: python -m pytest -q: C:\\Users\\李宝贵\\Desktop\\学习项目\\mini-agent\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\n.F.                                                                      [100%]\r\n================================== FAILURES ===================================\r\n_________________________ test_stops_at_max_attempts __________________________\r\n\r\n    def test_stops_at_max_attempts():\r\n>       assert should_retry(3, 3, 503) is False\r\nE       assert True is False\r\nE        +  where True = should_retry(3, 3, 503)\r\n\r\ntest_retry.py:10: AssertionError\r\n=========================== short test summary info ===========================\r\nFAILED test_retry.py::test_stops_at_max_attempts - assert True is False\r\n1 failed, 2 passed in 0.07s; command succeeds: python -c \"from retry import should_retry; assert not should_retry(3, 3, 503); assert should_retry(2, 3, 503); assert not should_retry(1, 3, 400)\": Traceback (most recent call last):\r\n  File \"<string>\", line 1, in <module>\r\nAssertionError"
+      },
+      {
+        "task_id": "remove-unused-function",
+        "repeat": 1,
+        "reason": "utils.py does not contain 'legacy_helper': unexpected text: 'legacy_helper'"
+      },
+      {
+        "task_id": "rename-function",
+        "repeat": 1,
+        "reason": "utils.py contains 'def welcome(': missing text: 'def welcome('; utils.py does not contain 'def greet(': unexpected text: 'def greet('; app.py contains 'welcome(': missing text: 'welcome('"
+      }
+    ]
+  },
+  {
+    "variant": "tight-no-wrap-up",
+    "description": "max_turns capped at 3, final-turn wrap-up off",
+    "task_count": 16,
+    "repeats": 1,
+    "runs": 16,
+    "passed": 4,
+    "pass_rate": 0.25,
+    "repeat_pass_rates": [
+      0.25
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 2.938,
+    "mean_tokens": 4435.88,
+    "mean_duration_seconds": 2.444,
+    "total_cost_usd": 0.022233,
+    "failures": [
+      {
+        "task_id": "add-function-and-use",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "add-upper-flag",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "break-import-cycle",
+        "repeat": 1,
+        "reason": "command succeeds: python -m pytest -q: C:\\Users\\李宝贵\\Desktop\\学习项目\\mini-agent\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\n.F                                                                       [100%]\r\n================================== FAILURES ===================================\r\n________________________________ test_to_json _________________________________\r\n\r\n    def test_to_json():\r\n        user = load('{\"name\": \"ada\", \"age\": 36}')\r\n>       assert user.to_json() == '{\"name\": \"ada\", \"age\": 36}'\r\n               ^^^^^^^^^^^^^^\r\n\r\ntest_roundtrip.py:12: \r\n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _\r\n\r\nself = <models.User object at 0x0000024D38402D20>\r\n\r\n    def to_json(self):\r\n>       return dumps(self)\r\n               ^^^^^\r\nE       NameError: name 'dumps' is not defined\r\n\r\nmodels.py:7: NameError\r\n=========================== short test summary info ===========================\r\nFAILED test_roundtrip.py::test_to_json - NameError: name 'dumps' is not defined\r\n1 failed, 1 passed in 0.08s; command succeeds: python demo.py: Traceback (most recent call last):\r\n  File \"C:\\Users\\李宝贵\\AppData\\Local\\Temp\\mini-eval-break-import-cycle-crh_ewls\\demo.py\", line 4, in <module>\r\n    print(user.to_json())\r\n          ^^^^^^^^^^^^^^\r\n  File \"C:\\Users\\李宝贵\\AppData\\Local\\Temp\\mini-eval-break-import-cycle-crh_ewls\\models.py\", line 7, in to_json\r\n    return dumps(self)\r\n           ^^^^^\r\nNameError: name 'dumps' is not defined"
+      },
+      {
+        "task_id": "create-helper-module",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "fix-boundary-case",
+        "repeat": 1,
+        "reason": "parser.py contains '<= 0': missing text: '<= 0'; command succeeds: python -m pytest -q: C:\\Users\\李宝贵\\Desktop\\学习项目\\mini-agent\\.venv\\Lib\\site-packages\\pytest_asyncio\\plugin.py:306: PytestDeprecationWarning: The configuration option \"asyncio_default_fixture_loop_scope\" is unset.\r\nThe event loop scope for asynchronous fixtures will default to the fixture scope. Future versions of pytest-asyncio will default the loop scope for asynchronous fixtures to \"function\" scope. Set the default fixture loop scope explicitly in order to avoid unexpected behavior in the future. Valid fixture loop scopes are: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\n.F.                                                                      [100%]\r\n================================== FAILURES ===================================\r\n_____________________________ test_zero_rejected ______________________________\r\n\r\n    def test_zero_rejected():\r\n>       with pytest.raises(ValueError):\r\n             ^^^^^^^^^^^^^^^^^^^^^^^^^\r\nE       Failed: DID NOT RAISE ValueError\r\n\r\ntest_parser.py:11: Failed\r\n=========================== short test summary info ===========================\r\nFAILED test_parser.py::test_zero_rejected - Failed: DID NOT RAISE ValueError\r\n1 failed, 2 passed in 0.09s"
+      },
+      {
+        "task_id": "fix-cache-expiry",
+        "repeat": 1,
+        "reason": "command succeeds: python -m pytest -q: re: \"function\", \"class\", \"module\", \"package\", \"session\". Set it to \"fixture-scope\" to keep the current behavior.\r\n\r\n  warnings.warn(PytestDeprecationWarning(_DEFAULT_FIXTURE_LOOP_SCOPE_UNSET))\r\nFFF                                                                      [100%]\r\n================================== FAILURES ===================================\r\n______________________ test_returns_value_before_expiry _______________________\r\n\r\n    def test_returns_value_before_expiry():\r\n        cache = Cache(ttl=10)\r\n        cache.set(\"k\", \"v\", now=0)\r\n>       assert cache.get(\"k\", now=9) == \"v\"\r\nE       AssertionError: assert None == 'v'\r\nE        +  where None = get('k', now=9)\r\nE        +    where get = <cache.Cache object at 0x000001D4A5891FD0>.get\r\n\r\ntest_cache.py:7: AssertionError\r\n_________________________ test_expires_exactly_at_ttl _________________________\r\n\r\n    def test_expires_exactly_at_ttl():\r\n        cache = Cache(ttl=10)\r\n        cache.set(\"k\", \"v\", now=0)\r\n>       assert cache.get(\"k\", now=10) is None\r\nE       AssertionError: assert 'v' is None\r\nE        +  where 'v' = get('k', now=10)\r\nE        +    where get = <cache.Cache object at 0x000001D4A5892930>.get\r\n\r\ntest_cache.py:13: AssertionError\r\n________________________ test_expired_entry_is_evicted ________________________\r\n\r\n    def test_expired_entry_is_evicted():\r\n        cache = Cache(ttl=5)\r\n        cache.set(\"k\", \"v\", now=0)\r\n>       assert cache.get(\"k\", now=6) is None\r\nE       AssertionError: assert 'v' is None\r\nE        +  where 'v' = get('k', now=6)\r\nE        +    where get = <cache.Cache object at 0x000001D4A5893EF0>.get\r\n\r\ntest_cache.py:19: AssertionError\r\n=========================== short test summary info ===========================\r\nFAILED test_cache.py::test_returns_value_before_expiry - AssertionError: asse...\r\nFAILED test_cache.py::test_expires_exactly_at_ttl - AssertionError: assert 'v...\r\nFAILED test_cache.py::test_expired_entry_is_evicted - AssertionError: assert ...\r\n3 failed in 0.06s; expiry.py does not contain 'now - created_at < ttl': unexpected text: 'now - created_at < ttl'"
+      },
+      {
+        "task_id": "fix-config-precedence",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "fix-failing-test",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "fix-import",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "fix-retry-boundary",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "remove-unused-function",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "rename-function",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      }
+    ]
+  }
+]

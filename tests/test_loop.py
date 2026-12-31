@@ -12,6 +12,7 @@ from mini_agent.events import (
     ToolFinished,
     ToolStarted,
 )
+from mini_agent.harness import AgentHarness, AgentHarnessConfig
 from mini_agent.loop import BeforeToolCall, run_agent_loop
 from mini_agent.messages import (
     AssistantMessage,
@@ -545,3 +546,98 @@ def test_repair_tool_history_inserts_missing_results_and_drops_orphans() -> None
     assert results[0].content == "ok"
     assert results[1].is_error
     assert "interrupted" in results[1].content
+
+
+class _EchoTool:
+    name = "echo"
+    description = "Echo arguments back."
+    parameters: dict[str, Any] = {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": False,
+    }
+
+    async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+        return AgentToolResult("echoed")
+
+
+def _wrap_up_harness(
+    provider: FakeProvider,
+    tmp_path: Path,
+    *,
+    max_turns: int = 2,
+    wrap_up_final_turn: bool = True,
+) -> AgentHarness:
+    return AgentHarness(
+        AgentHarnessConfig(
+            provider=provider,
+            system_prompt="sys",
+            tools=ToolRegistry([_EchoTool()]),
+            workspace=tmp_path,
+            max_turns=max_turns,
+            wrap_up_final_turn=wrap_up_final_turn,
+        )
+    )
+
+
+async def test_final_turn_hides_tools_and_adds_notice(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        script=[
+            [ToolCallReady(ToolCall(id="c1", name="echo", arguments={})), ProviderDone()],
+            [TextDelta("summary"), ProviderDone()],
+        ]
+    )
+    harness = _wrap_up_harness(provider, tmp_path)
+
+    events = [event async for event in harness.prompt("go")]
+
+    assert len(provider.requests) == 2
+    assert len(provider.requests[0].tools) == 1
+    assert provider.requests[0].system_prompt == "sys"
+    assert provider.requests[1].tools == []
+    assert provider.requests[1].system_prompt.startswith("sys")
+    assert "final turn" in provider.requests[1].system_prompt.lower()
+    assert isinstance(events[-1], AgentFinished)
+    assert events[-1].stop_reason == "completed"
+
+
+async def test_wrap_up_final_turn_can_be_disabled(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        script=[
+            [ToolCallReady(ToolCall(id="c1", name="echo", arguments={})), ProviderDone()],
+            [TextDelta("summary"), ProviderDone()],
+        ]
+    )
+    harness = _wrap_up_harness(provider, tmp_path, wrap_up_final_turn=False)
+
+    events = [event async for event in harness.prompt("go")]
+
+    assert len(provider.requests[1].tools) == 1
+    assert provider.requests[1].system_prompt == "sys"
+    assert isinstance(events[-1], AgentFinished)
+    assert events[-1].stop_reason == "completed"
+
+
+async def test_final_turn_ignored_tool_call_still_ends_max_turns(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        script=[
+            [ToolCallReady(ToolCall(id="c1", name="echo", arguments={})), ProviderDone()],
+            [ToolCallReady(ToolCall(id="c2", name="echo", arguments={})), ProviderDone()],
+        ]
+    )
+    harness = _wrap_up_harness(provider, tmp_path)
+
+    events = [event async for event in harness.prompt("go")]
+
+    assert provider.requests[1].tools == []
+    assert isinstance(events[-1], AgentFinished)
+    assert events[-1].stop_reason == "max_turns"
+    messages = harness.messages
+    assert [type(message).__name__ for message in messages] == [
+        "UserMessage",
+        "AssistantMessage",
+        "ToolResultMessage",
+        "AssistantMessage",
+        "ToolResultMessage",
+    ]
+    assert repair_tool_history(messages) == messages
