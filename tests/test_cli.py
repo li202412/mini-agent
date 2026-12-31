@@ -1,0 +1,97 @@
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from mini_agent.cli import main
+from mini_agent.events import ProviderDone, TextDelta
+from mini_agent.provider import FakeProvider
+from mini_agent.session import Session
+
+
+def _factory(provider: FakeProvider):
+    def create(_settings: Any) -> FakeProvider:
+        return provider
+
+    return create
+
+
+def test_one_shot_prints_reply(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    provider = FakeProvider(script=[[TextDelta("Hello "), TextDelta("world"), ProviderDone()]])
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path), "say hi"],
+        provider_factory=_factory(provider),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "Hello world" in out
+    assert provider.requests[0].messages[0].content == "say hi"
+
+
+def test_one_shot_persists_and_resumes_session(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    session_path = tmp_path / "chat.jsonl"
+    first = FakeProvider(script=[[TextDelta("first answer"), ProviderDone()]])
+    assert (
+        main(
+            ["--cwd", str(tmp_path), "--session", str(session_path), "first question"],
+            provider_factory=_factory(first),
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    stored = Session.load(session_path)
+    assert [type(message).__name__ for message in stored.messages] == [
+        "UserMessage",
+        "AssistantMessage",
+    ]
+
+    second = FakeProvider(script=[[TextDelta("second answer"), ProviderDone()]])
+    assert (
+        main(
+            ["--cwd", str(tmp_path), "--session", str(session_path), "second question"],
+            provider_factory=_factory(second),
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    sent = second.requests[0].messages
+    assert [message.content for message in sent[:2]] == ["first question", "first answer"]
+
+
+def test_missing_api_key_reports_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("MINI_API_KEY", raising=False)
+    monkeypatch.delenv("MINI_BASE_URL", raising=False)
+
+    code = main(["--no-session", "--cwd", str(tmp_path), "hello"])
+
+    assert code == 2
+    assert "missing API key" in capsys.readouterr().out
+
+
+def test_interactive_chat_exits_on_quit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = iter(["hi there", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    provider = FakeProvider(script=[[TextDelta("reply"), ProviderDone()]])
+
+    code = main(["--no-session", "--cwd", str(tmp_path)], provider_factory=_factory(provider))
+
+    assert code == 0
+    assert "reply" in capsys.readouterr().out
+    assert len(provider.requests) == 1
+
+
+def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as exc:
+        main(["--version"])
+    assert exc.value.code == 0
+    assert "mini-agent" in capsys.readouterr().out
