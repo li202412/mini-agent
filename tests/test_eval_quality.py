@@ -39,6 +39,7 @@ HARD_TASK_IDS = [
     "fix-cache-expiry",
     "fix-config-precedence",
     "fix-retry-boundary",
+    "parallel-independent-checks",
 ]
 
 
@@ -199,3 +200,30 @@ async def test_reference_solution_for_fix_retry_boundary() -> None:
     result = await run_task(TASKS_BY_ID["fix-retry-boundary"], provider)
 
     assert result.passed, result.checks
+
+
+async def test_reference_solution_for_parallel_independent_checks() -> None:
+    provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "bash", {"command": "python slow_a.py"}),
+                _tool_call("c2", "bash", {"command": "python slow_b.py"}),
+                _tool_call("c3", "bash", {"command": "python slow_c.py"}),
+                ProviderDone(),
+            ],
+            [
+                _tool_call(
+                    "c4",
+                    "write",
+                    {"path": "result.txt", "content": "alpha\nbravo\ncharlie\n"},
+                ),
+                ProviderDone(),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+
+    result = await run_task(TASKS_BY_ID["parallel-independent-checks"], provider)
+
+    assert result.passed, result.checks
+    assert result.duration_seconds < 4.0

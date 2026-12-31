@@ -3,14 +3,14 @@
     "task_id": "add-function-and-use",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 4,
+    "turns": 5,
     "usage": {
-      "input_tokens": 5944,
-      "output_tokens": 348,
-      "total": 6292
+      "input_tokens": 7451,
+      "output_tokens": 382,
+      "total": 7833
     },
-    "duration_seconds": 3.622,
-    "cost_usd": 0.001988,
+    "duration_seconds": 4.659,
+    "cost_usd": 0.002432,
     "error": null,
     "checks": [
       {
@@ -34,14 +34,14 @@
     "task_id": "add-upper-flag",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 5,
+    "turns": 6,
     "usage": {
-      "input_tokens": 8422,
-      "output_tokens": 482,
-      "total": 8904
+      "input_tokens": 11329,
+      "output_tokens": 518,
+      "total": 11847
     },
-    "duration_seconds": 4.876,
-    "cost_usd": 0.002804,
+    "duration_seconds": 8.922,
+    "cost_usd": 0.003629,
     "error": null,
     "checks": [
       {
@@ -58,16 +58,16 @@
   },
   {
     "task_id": "break-import-cycle",
-    "passed": false,
-    "stop_reason": "max_turns",
-    "turns": 8,
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 6,
     "usage": {
-      "input_tokens": 22864,
-      "output_tokens": 1136,
-      "total": 24000
+      "input_tokens": 11613,
+      "output_tokens": 600,
+      "total": 12213
     },
-    "duration_seconds": 11.363,
-    "cost_usd": 0.007423,
+    "duration_seconds": 11.371,
+    "cost_usd": 0.003796,
     "error": null,
     "checks": [
       {
@@ -88,12 +88,12 @@
     "stop_reason": "completed",
     "turns": 2,
     "usage": {
-      "input_tokens": 2610,
-      "output_tokens": 98,
-      "total": 2708
+      "input_tokens": 2616,
+      "output_tokens": 119,
+      "total": 2735
     },
-    "duration_seconds": 1.419,
-    "cost_usd": 0.000812,
+    "duration_seconds": 2.746,
+    "cost_usd": 0.000837,
     "error": null,
     "checks": [
       {
@@ -112,14 +112,14 @@
     "task_id": "create-helper-module",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 4,
+    "turns": 3,
     "usage": {
-      "input_tokens": 5937,
-      "output_tokens": 354,
-      "total": 6291
+      "input_tokens": 4818,
+      "output_tokens": 260,
+      "total": 5078
     },
-    "duration_seconds": 3.856,
-    "cost_usd": 0.001992,
+    "duration_seconds": 4.787,
+    "cost_usd": 0.001587,
     "error": null,
     "checks": [
       {
@@ -141,16 +141,16 @@
   },
   {
     "task_id": "fix-boundary-case",
-    "passed": false,
-    "stop_reason": "max_turns",
-    "turns": 8,
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 7,
     "usage": {
-      "input_tokens": 17012,
-      "output_tokens": 796,
-      "total": 17808
+      "input_tokens": 13879,
+      "output_tokens": 601,
+      "total": 14480
     },
-    "duration_seconds": 9.342,
-    "cost_usd": 0.005469,
+    "duration_seconds": 10.765,
+    "cost_usd": 0.004408,
     "error": null,
     "checks": [
       {
@@ -167,16 +167,16 @@
   },
   {
     "task_id": "fix-cache-expiry",
-    "passed": true,
-    "stop_reason": "completed",
-    "turns": 7,
+    "passed": false,
+    "stop_reason": "max_turns",
+    "turns": 8,
     "usage": {
-      "input_tokens": 15837,
-      "output_tokens": 926,
-      "total": 16763
+      "input_tokens": 19839,
+      "output_tokens": 894,
+      "total": 20733
     },
-    "duration_seconds": 10.83,
-    "cost_usd": 0.005295,
+    "duration_seconds": 12.083,
+    "cost_usd": 0.00634,
     "error": null,
     "checks": [
       {
@@ -197,12 +197,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 8214,
-      "output_tokens": 397,
-      "total": 8611
+      "input_tokens": 8208,
+      "output_tokens": 415,
+      "total": 8623
     },
-    "duration_seconds": 4.901,
-    "cost_usd": 0.002654,
+    "duration_seconds": 5.455,
+    "cost_usd": 0.002673,
     "error": null,
     "checks": [
       {
@@ -221,14 +221,14 @@
     "task_id": "fix-failing-test",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 8,
     "usage": {
-      "input_tokens": 10199,
-      "output_tokens": 457,
-      "total": 10656
+      "input_tokens": 15602,
+      "output_tokens": 771,
+      "total": 16373
     },
-    "duration_seconds": 5.87,
-    "cost_usd": 0.003256,
+    "duration_seconds": 10.101,
+    "cost_usd": 0.005061,
     "error": null,
     "checks": [
       {
@@ -249,12 +249,12 @@
     "stop_reason": "completed",
     "turns": 4,
     "usage": {
-      "input_tokens": 5748,
-      "output_tokens": 213,
-      "total": 5961
+      "input_tokens": 5842,
+      "output_tokens": 252,
+      "total": 6094
     },
-    "duration_seconds": 2.88,
-    "cost_usd": 0.001786,
+    "duration_seconds": 3.195,
+    "cost_usd": 0.001855,
     "error": null,
     "checks": [
       {
@@ -273,14 +273,14 @@
     "task_id": "fix-off-by-one",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 3,
+    "turns": 4,
     "usage": {
-      "input_tokens": 4043,
-      "output_tokens": 153,
-      "total": 4196
+      "input_tokens": 5568,
+      "output_tokens": 254,
+      "total": 5822
     },
-    "duration_seconds": 1.835,
-    "cost_usd": 0.00126,
+    "duration_seconds": 3.994,
+    "cost_usd": 0.001783,
     "error": null,
     "checks": [
       {
@@ -302,11 +302,11 @@
     "turns": 5,
     "usage": {
       "input_tokens": 8065,
-      "output_tokens": 351,
-      "total": 8416
+      "output_tokens": 280,
+      "total": 8345
     },
-    "duration_seconds": 4.18,
-    "cost_usd": 0.002564,
+    "duration_seconds": 3.83,
+    "cost_usd": 0.002486,
     "error": null,
     "checks": [
       {
@@ -322,17 +322,38 @@
     ]
   },
   {
+    "task_id": "parallel-independent-checks",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 3,
+    "usage": {
+      "input_tokens": 4337,
+      "output_tokens": 238,
+      "total": 4575
+    },
+    "duration_seconds": 4.187,
+    "cost_usd": 0.001433,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -c \"lines = [line.strip() for line in open('result.txt', encoding='utf-8') if line.strip()]; assert lines == ['alpha', 'bravo', 'charlie'], lines\"",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
     "task_id": "remove-unused-function",
     "passed": true,
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 8042,
-      "output_tokens": 523,
-      "total": 8565
+      "input_tokens": 8059,
+      "output_tokens": 517,
+      "total": 8576
     },
-    "duration_seconds": 5.324,
-    "cost_usd": 0.002747,
+    "duration_seconds": 4.929,
+    "cost_usd": 0.002745,
     "error": null,
     "checks": [
       {
@@ -356,14 +377,14 @@
     "task_id": "rename-function",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 5,
+    "turns": 8,
     "usage": {
-      "input_tokens": 7721,
-      "output_tokens": 592,
-      "total": 8313
+      "input_tokens": 13677,
+      "output_tokens": 777,
+      "total": 14454
     },
-    "duration_seconds": 4.638,
-    "cost_usd": 0.002736,
+    "duration_seconds": 8.268,
+    "cost_usd": 0.004547,
     "error": null,
     "checks": [
       {
@@ -394,12 +415,12 @@
     "stop_reason": "completed",
     "turns": 3,
     "usage": {
-      "input_tokens": 4108,
-      "output_tokens": 132,
-      "total": 4240
+      "input_tokens": 4105,
+      "output_tokens": 133,
+      "total": 4238
     },
-    "duration_seconds": 1.926,
-    "cost_usd": 0.001254,
+    "duration_seconds": 1.72,
+    "cost_usd": 0.001255,
     "error": null,
     "checks": [
       {

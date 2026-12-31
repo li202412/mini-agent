@@ -36,6 +36,7 @@ from mini_agent.usage import Usage
 
 BeforeToolCall = Callable[[ToolCall], Awaitable[str | None]]
 MessageSource = Callable[[], list[Message]]
+BeforeTurn = Callable[[int], AsyncIterator[AgentEvent]]
 
 
 async def run_agent_loop(
@@ -53,6 +54,7 @@ async def run_agent_loop(
     before_tool_call: BeforeToolCall | None = None,
     parallel_tool_calls: bool = True,
     cache_key: str | None = None,
+    before_turn: BeforeTurn | None = None,
 ) -> AsyncIterator[AgentEvent]:
     """Run the model/tool loop for the current conversation state.
 
@@ -79,6 +81,9 @@ async def run_agent_loop(
                 record(message)
 
         turn += 1
+        if before_turn is not None:
+            async for hook_event in before_turn(turn):
+                yield hook_event
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
         usage: Usage | None = None

@@ -46,8 +46,8 @@ def _variant_builders() -> dict[str, Callable[[int], Variant]]:
         ),
         "aggressive-compaction": lambda repeats: Variant(
             "aggressive-compaction",
-            description="1400-token context forces proactive compaction",
-            context_limit=1400,
+            description="200-token context forces mid-loop proactive compaction on every few turns",
+            context_limit=200,
             repeats=repeats,
         ),
         "sequential-tools": lambda repeats: Variant(

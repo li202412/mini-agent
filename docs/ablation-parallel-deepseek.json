@@ -1,0 +1,42 @@
+[
+  {
+    "variant": "baseline",
+    "description": "shipped defaults (compaction on, parallel tools on)",
+    "task_count": 1,
+    "repeats": 3,
+    "runs": 3,
+    "passed": 3,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 3.0,
+    "mean_tokens": 4557.0,
+    "mean_duration_seconds": 4.288,
+    "total_cost_usd": 0.00423,
+    "failures": []
+  },
+  {
+    "variant": "sequential-tools",
+    "description": "tool calls run one at a time",
+    "task_count": 1,
+    "repeats": 3,
+    "runs": 3,
+    "passed": 3,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 3.0,
+    "mean_tokens": 4555.33,
+    "mean_duration_seconds": 7.893,
+    "total_cost_usd": 0.00423,
+    "failures": []
+  }
+]

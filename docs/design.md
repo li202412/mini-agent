@@ -12,7 +12,7 @@
 | 4 | append-only 会话树 | `id/parent_id` + 重放规则，分叉与压缩都只追加条目 | 关键取舍 5 | `tests/test_session_tree.py` |
 | 5 | 审批走 hook、安全分层 | 审批 / 命令策略 / 项目信任 / 脱敏 / 审计各管一层，并承认不是沙箱 | 关键取舍 7、8、17 | `tests/test_approvals.py`、`test_policy.py`、`test_path_safety.py` |
 | 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
-| 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`tests/test_ablation.py` |
+| 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`docs/ablation-parallel-deepseek.json`、`tests/test_ablation.py` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -261,6 +261,15 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
   - `no-compaction` / `aggressive-compaction` / `sequential-tools` 与 baseline 差异均在噪声内：并非证明压缩/并行无效，而是当前评测测不到——任务是单 prompt 约 5 轮结束，主动压缩只在每次 `prompt()` 开始前检查、不在工具轮之间触发；任务也很少诱发并行工具调用。这份阴性结果被如实记录，并把「mid-loop 压缩钩子 + 更长多轮/并行诱发任务」列为下一步
 - **手动真实模型 workflow**：`.github/workflows/eval-real.yml`（`workflow_dispatch`，`mode=eval|ablation`；`DEEPSEEK_API_KEY` secret 缺失时输出 notice 并跳过，结果上传 artifact），保持离线 CI 不依赖密钥
 
+### 26. mid-loop 压缩钩子与并行工具调用可测化（0.8.x）
+
+- **内核 `before_turn` 钩子**：`run_agent_loop` / `AgentHarnessConfig` 新增 `before_turn: Callable[[int], AsyncIterator[AgentEvent]]`，在第 N 轮（1-based）调用 provider 之前异步产出事件。内核不懂压缩，只负责转发事件；`CodingSession` 在 `__init__` 里把自己的 `_before_turn` 绑上去
+- **`CodingSession._before_turn`**：`turn <= 1` 直接返回（首轮由 `prompt()` 开始前的检查覆盖）；之后用与首轮相同的 `needs_compaction(..., anchor=self._anchor)` 判断，命中则 `yield CompactionStarted` → `await compact_history` → `_apply_compaction` → `yield CompactionFinished`。压缩摘要的 usage 累积到 `_pending_compaction_usage`，并入下一次 `TurnFinished` 展示并计入 tracker；若流被取消在 finally 里补记。摘要失败时 `yield AgentError("compaction failed: ...")` 后继续跑（与首轮压缩失败语义一致）
+- **借用 `_apply_compaction` 的原位替换**：`AgentHarness.replace_messages` 用 `self._messages[:] = ...` 原地改列表，`run_agent_loop` 持有的 `messages` 正是同一个 list 对象，因此压缩后循环下一轮自动看到新历史；`_apply_compaction` 同时清空锚点，下一轮 `TurnFinished` 会重新锚定
+- **修复 `safe_split_index` 并行结果 bug**：原实现只检查 `messages[split-1]` 是否是带 tool_calls 的 assistant，切点落在并行工具结果中间（如 `Assistant(c1,c2), ToolResult(c1), ToolResult(c2)` 从 c2 开始保留）时会把 `ToolResult(c2)` 留给 recent、把它的 call 留在 older，摘要请求与后续请求都被 provider 以 HTTP 400 拒绝。新增 `_splits_tool_exchange`：切点后首条是 `ToolResultMessage` 或切点前是带 tool_calls 的 assistant 时都继续左移，保证「call 与它的全部结果」永不被拆开；补 `test_safe_split_index_never_orphans_parallel_tool_results` 与 `test_compact_history_keeps_parallel_results_with_their_call`
+- **并行可测任务**：新增 `parallel-independent-checks`（3 个各自 `sleep(1.5)` 的 bash 调用，要求同一轮并行发出，最后写 `result.txt`）；离线参考解同时断言耗时 <4s，证明并行执行；真实模型专项消融（`docs/ablation-parallel-deepseek.json`）：baseline 3/3、均值 **4.29s**；`sequential-tools` 3/3、均值 **7.89s**（约省 2×1.5s），tokens/成本/通过率一致
+- **16 任务全量消融重跑**（`docs/ablation-deepseek-chat.json`）：baseline ×3 = 47/48（97.9% ±2.9pp）；`no-compaction` 15/16；`aggressive-compaction(context_limit=200)` 11/16（68.8%，tokens +44%、耗时 +183%、单次成本 +62%，失败全部 `max_turns`）；`sequential-tools` 15/16；`reasoner` 14/16（87.5%，tokens +26%、单次成本 ≈2.7×）。所有失败均为 `max_turns`：改对了但收不了尾仍是主因；决策是默认阈值和并行开关都保持不动，mid-loop 压缩只在真实长会话接近阈值时生效
+
 ## 错误处理约定
 
 - 工具业务错误（文件不存在、替换不唯一、命令非零退出、超时、MCP 错误）作为 `AgentToolResult(is_error=True)` 回传给模型
@@ -274,7 +283,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
 - 会话加密、全文搜索与导出尚未提供；计时是请求墙钟时间（TTFT 为流内首个输出到达），不含前端渲染耗时
-- 主动压缩只在每次 `CodingSession.prompt()` 开始前检查，单 prompt 内的多轮工具调用不会触发中途压缩（靠溢出恢复兜底）；当前 15 个任务很少诱发并行工具调用，因此压缩/并行消融在现有任务集上测不出差异
+- mid-loop 压缩已通过内核 `before_turn` 钩子支持，但 200-token 极端窗口实测会把通过率从 97.9% 拉到 68.8%、tokens +44%、耗时 +183%，因此默认阈值保持不变；并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通 16 任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
 - 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
 - token 估算按字符近似（有 Provider usage 锚点时只用于增量），不引入精确 tokenizer；成本按 `[pricing]` 参考单价估算而非账单级精确值
