@@ -1,0 +1,40 @@
+[task]
+id = "fix-retry-boundary"
+prompt = "should_retry uses 1-based attempts and must stop once attempt reaches max_attempts, but test_stops_at_max_attempts fails. Fix retry.py so the test suite passes and retryable statuses are still retried before the limit."
+max_turns = 6
+
+[files]
+"retry.py" = """
+RETRYABLE_STATUSES = {429, 500, 502, 503, 504}
+
+
+def should_retry(attempt, max_attempts, status):
+    \"\"\"Return True when a failed request should be retried (attempt is 1-based).\"\"\"
+    if attempt > max_attempts:
+        return False
+    return status in RETRYABLE_STATUSES
+"""
+"test_retry.py" = """
+from retry import should_retry
+
+
+def test_retries_retryable_status_before_limit():
+    assert should_retry(1, 3, 503) is True
+    assert should_retry(2, 3, 429) is True
+
+
+def test_stops_at_max_attempts():
+    assert should_retry(3, 3, 503) is False
+
+
+def test_does_not_retry_client_errors():
+    assert should_retry(1, 3, 400) is False
+"""
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -c \"from retry import should_retry; assert not should_retry(3, 3, 503); assert should_retry(2, 3, 503); assert not should_retry(1, 3, 400)\""

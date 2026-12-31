@@ -33,7 +33,13 @@ from mini_coding.evals import (
 TASKS = load_tasks(default_tasks_dir())
 TASKS_BY_ID = {task.id: task for task in TASKS}
 
-HARD_TASK_IDS = ["add-upper-flag", "break-import-cycle", "fix-cache-expiry"]
+HARD_TASK_IDS = [
+    "add-upper-flag",
+    "break-import-cycle",
+    "fix-cache-expiry",
+    "fix-config-precedence",
+    "fix-retry-boundary",
+]
 
 
 def _tool_call(call_id: str, name: str, arguments: dict[str, Any]) -> ProviderEvent:
@@ -145,5 +151,51 @@ async def test_reference_solution_for_break_import_cycle() -> None:
     )
 
     result = await run_task(TASKS_BY_ID["break-import-cycle"], provider)
+
+    assert result.passed, result.checks
+
+
+async def test_reference_solution_for_fix_config_precedence() -> None:
+    fixed = "\n".join(
+        [
+            'DEFAULTS = {"host": "localhost", "port": 8000, "debug": False}',
+            "",
+            "",
+            "def load_config(env, file_values=None):",
+            "    merged = dict(DEFAULTS)",
+            "    if file_values:",
+            "        for key, value in file_values.items():",
+            "            if key in DEFAULTS:",
+            "                merged[key] = value",
+            "    for key, value in env.items():",
+            "        if key in DEFAULTS:",
+            "            merged[key] = value",
+            "    return merged",
+            "",
+        ]
+    )
+    provider = _scripted_provider(("config.py", fixed))
+
+    result = await run_task(TASKS_BY_ID["fix-config-precedence"], provider)
+
+    assert result.passed, result.checks
+
+
+async def test_reference_solution_for_fix_retry_boundary() -> None:
+    fixed = "\n".join(
+        [
+            "RETRYABLE_STATUSES = {429, 500, 502, 503, 504}",
+            "",
+            "",
+            "def should_retry(attempt, max_attempts, status):",
+            "    if attempt >= max_attempts:",
+            "        return False",
+            "    return status in RETRYABLE_STATUSES",
+            "",
+        ]
+    )
+    provider = _scripted_provider(("retry.py", fixed))
+
+    result = await run_task(TASKS_BY_ID["fix-retry-boundary"], provider)
 
     assert result.passed, result.checks
