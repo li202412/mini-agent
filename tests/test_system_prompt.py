@@ -14,6 +14,7 @@ from mini_coding.system_prompt import (
     build_system_prompt,
     discover_agents_md,
 )
+from mini_coding.tools import resolve_shell
 from mini_coding.trust import TrustStore
 
 
@@ -48,6 +49,12 @@ def test_build_system_prompt_skips_empty_sections(tmp_path: Path) -> None:
     assert "AGENTS.md" not in prompt
     assert "Available skills" not in prompt
     assert "\n\n\n" not in prompt
+
+
+def test_build_system_prompt_reports_resolved_shell(tmp_path: Path) -> None:
+    prompt = build_system_prompt(_settings(tmp_path, system_prompt=""), PromptResources())
+
+    assert f"Shell: {resolve_shell().description}" in prompt
 
 
 def test_discover_agents_md_reads_user_and_project(

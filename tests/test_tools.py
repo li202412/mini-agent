@@ -71,6 +71,72 @@ async def test_edit_requires_unique_match_unless_replace_all(tmp_path: Path) -> 
     assert path.read_text(encoding="utf-8") == "x = 2\nx = 2\n"
 
 
+def test_resolve_shell_uses_sh_on_posix() -> None:
+    shell = tools_module.resolve_shell("Linux")
+    assert shell.executable == "/bin/sh"
+    assert shell.args == ("-c",)
+    assert not shell.powershell
+
+
+def test_resolve_shell_prefers_pwsh_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        tools_module.shutil,
+        "which",
+        lambda name: r"C:\pwsh.exe" if name == "pwsh" else None,
+    )
+    shell = tools_module.resolve_shell("Windows")
+    assert shell.executable == r"C:\pwsh.exe"
+    assert shell.powershell
+    assert "-NoProfile" in shell.args
+    assert "PowerShell" in shell.description
+
+
+def test_resolve_shell_falls_back_to_windows_powershell(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        tools_module.shutil,
+        "which",
+        lambda name: r"C:\powershell.exe" if name == "powershell" else None,
+    )
+    shell = tools_module.resolve_shell("Windows")
+    assert shell.executable == r"C:\powershell.exe"
+    assert shell.powershell
+    assert shell.description == "Windows PowerShell"
+
+
+def test_resolve_shell_falls_back_to_cmd_on_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(tools_module.shutil, "which", lambda name: None)
+    monkeypatch.setenv("COMSPEC", r"C:\Windows\System32\cmd.exe")
+    shell = tools_module.resolve_shell("Windows")
+    assert shell.executable == r"C:\Windows\System32\cmd.exe"
+    assert shell.args == ("/d", "/c")
+    assert not shell.powershell
+
+
+def test_build_shell_command_wraps_powershell_commands() -> None:
+    shell = tools_module.ShellSpec("pwsh", ("-Command",), "PowerShell 7 (pwsh)", powershell=True)
+    quoted = tools_module.build_shell_command('"python" -m pytest', shell)
+    assert quoted.startswith(tools_module.POWERSHELL_PRELUDE)
+    assert '\n& "python" -m pytest\n' in quoted
+    assert quoted.endswith(tools_module.POWERSHELL_EPILOGUE)
+
+    plain = tools_module.build_shell_command("echo hi", shell)
+    assert "\necho hi\n" in plain
+
+
+def test_build_shell_command_leaves_other_shells_untouched() -> None:
+    shell = tools_module.resolve_shell("Linux")
+    assert tools_module.build_shell_command("echo hi && echo bye", shell) == "echo hi && echo bye"
+
+
+def test_bash_tool_description_names_resolved_shell(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        tools_module,
+        "resolve_shell",
+        lambda platform_name=None: tools_module.ShellSpec("x", (), "TestShell"),
+    )
+    assert "TestShell" in BashTool().description
+
+
 async def test_bash_runs_command_and_reports_exit_code(tmp_path: Path) -> None:
     ctx = _ctx(tmp_path)
     ok = await BashTool().run({"command": "echo hello"}, ctx)

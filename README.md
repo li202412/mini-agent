@@ -183,13 +183,15 @@ timeout_seconds = 30
 | `read` | `path`, `start_line?`, `end_line?` | 读文件，最多 400 行 / 20000 字符，超出截断 |
 | `write` | `path`, `content` | 创建或覆盖文件，自动建父目录 |
 | `edit` | `path`, `old_string`, `new_string`, `replace_all?` | 精确替换；多处匹配需 `replace_all` |
-| `bash` | `command`, `timeout_seconds?` | 在工作目录执行命令，默认 60s 超时，输出截断 |
+| `bash` | `command`, `timeout_seconds?` | 在工作目录执行命令（POSIX 用 `/bin/sh -c`，Windows 用 PowerShell `-NoLogo -NoProfile -NonInteractive -Command`，无 PowerShell 时回退 `cmd /c`），默认 60s 超时，输出截断 |
 | `glob` | `pattern`, `path?` | 按通配符查找文件，最多 200 条结果 |
 | `grep` | `pattern`, `path?`, `glob?` | 正则搜索文件内容，最多 50 条匹配，跳过 `.git`/`.venv`/`__pycache__` |
 | `agent` | `task`, `agent?` (`explore` \| `general`) | 子 Agent 工具，见下文 |
 | `mcp__<server>__<tool>` | 由远端 MCP Server 定义 | MCP 工具，见下文 |
 
 所有文件路径都会 `resolve()` 后校验必须位于工作目录内，防止 `../` 越界。注意：这不是沙箱，`bash` 仍可执行任意命令。
+
+Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows PowerShell，并在启动脚本中统一 UTF-8 输出与退出码；系统提示词会注入当前 `Platform` / `Shell` 以及 PowerShell 语法提示（用 `;` 代替 `&&`），工具描述也会标注当前 shell。
 
 ## 审批模式
 

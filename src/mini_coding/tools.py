@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import locale
 import os
+import platform
 import re
+import shutil
 from collections.abc import Iterator
 from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +25,61 @@ MAX_GLOB_RESULTS = 200
 MAX_GREP_MATCHES = 50
 MAX_GREP_FILE_BYTES = 1_000_000
 GREP_SKIP_DIRS = {".git", ".venv", "__pycache__"}
+POWERSHELL_PRELUDE = (
+    "$global:LASTEXITCODE = 0; [Console]::OutputEncoding = [System.Text.Encoding]::UTF8"
+)
+POWERSHELL_EPILOGUE = (
+    "$ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE } elseif (-not $ok) { exit 1 }"
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ShellSpec:
+    """How to launch a shell command on the current platform."""
+
+    executable: str
+    args: tuple[str, ...]
+    description: str
+    powershell: bool = False
+
+
+def resolve_shell(platform_name: str | None = None) -> ShellSpec:
+    """Pick the shell used by the bash tool: PowerShell on Windows, /bin/sh elsewhere."""
+    name = platform.system() if platform_name is None else platform_name
+    if name == "Windows":
+        for candidate, label in (
+            ("pwsh", "PowerShell 7 (pwsh)"),
+            ("powershell", "Windows PowerShell"),
+        ):
+            path = shutil.which(candidate)
+            if path:
+                return ShellSpec(
+                    executable=path,
+                    args=("-NoLogo", "-NoProfile", "-NonInteractive", "-Command"),
+                    description=label,
+                    powershell=True,
+                )
+        comspec = os.environ.get("COMSPEC") or "cmd.exe"
+        return ShellSpec(executable=comspec, args=("/d", "/c"), description="cmd.exe")
+    return ShellSpec(executable="/bin/sh", args=("-c",), description="/bin/sh")
+
+
+def build_shell_command(command: str, shell: ShellSpec) -> str:
+    """Prepare a command string for the resolved shell."""
+    if not shell.powershell:
+        return command
+    normalized = command.strip()
+    if normalized.startswith(('"', "'")):
+        # PowerShell 把行首带引号的命令当成表达式，需要 & 调用运算符
+        normalized = f"& {normalized}"
+    return f"{POWERSHELL_PRELUDE}\n{normalized}\n{POWERSHELL_EPILOGUE}"
+
+
+def _decode_output(data: bytes) -> str:
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        return data.decode(locale.getpreferredencoding(False) or "utf-8", errors="replace")
 
 
 def _resolve(workspace: Path, raw_path: object) -> Path:
@@ -165,10 +224,6 @@ class EditTool:
 
 class BashTool:
     name = "bash"
-    description = (
-        "Run a shell command in the workspace directory and return its combined output "
-        "and exit code. Use short, non-interactive commands."
-    )
     parameters: dict[str, Any] = {
         "type": "object",
         "properties": {
@@ -184,6 +239,13 @@ class BashTool:
         "additionalProperties": False,
     }
 
+    def __init__(self) -> None:
+        shell = resolve_shell()
+        self.description = (
+            f"Run a shell command in the workspace directory using {shell.description} "
+            "and return its combined output and exit code. Use short, non-interactive commands."
+        )
+
     async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
         command = arguments.get("command")
         if not isinstance(command, str) or not command.strip():
@@ -194,8 +256,11 @@ class BashTool:
         if ctx.cancel.cancelled:
             return AgentToolResult("Cancelled before execution.", is_error=True)
 
-        process = await asyncio.create_subprocess_shell(
-            command,
+        shell = resolve_shell()
+        process = await asyncio.create_subprocess_exec(
+            shell.executable,
+            *shell.args,
+            build_shell_command(command, shell),
             cwd=ctx.workspace,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -209,8 +274,8 @@ class BashTool:
             await _kill(process)
             raise
 
-        output = stdout.decode("utf-8", errors="replace")
-        error_output = stderr.decode("utf-8", errors="replace")
+        output = _decode_output(stdout)
+        error_output = _decode_output(stderr)
         combined = output + (("\n" + error_output) if error_output else "")
         if len(combined) > MAX_OUTPUT_CHARS:
             combined = combined[:MAX_OUTPUT_CHARS] + "\n... [output truncated]"

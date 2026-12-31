@@ -8,6 +8,7 @@ from pathlib import Path
 
 from mini_coding import paths
 from mini_coding.config import Settings
+from mini_coding.tools import resolve_shell
 
 TOOL_GUIDELINES = """\
 Tool conventions:
@@ -42,6 +43,20 @@ def discover_agents_md(workspace: Path, *, include_project: bool = True) -> str:
     return "\n\n".join(sections)
 
 
+def _environment_section(settings: Settings) -> str:
+    shell = resolve_shell()
+    lines = [
+        f"Workspace: {settings.workspace}",
+        f"Platform: {platform.system()}",
+        f"Shell: {shell.description}",
+    ]
+    if shell.powershell:
+        lines.append("Shell notes: use PowerShell syntax; chain commands with ';' instead of '&&'.")
+    elif shell.description == "cmd.exe":
+        lines.append("Shell notes: use cmd.exe syntax; chain commands with '&&'.")
+    return "\n".join(lines)
+
+
 def build_system_prompt(settings: Settings, resources: PromptResources | None = None) -> str:
     """Assemble the system prompt deterministically; empty sections are skipped."""
     res = resources or PromptResources()
@@ -50,7 +65,7 @@ def build_system_prompt(settings: Settings, resources: PromptResources | None = 
     base = settings.system_prompt.strip()
     if base:
         sections.append(base)
-    sections.append(f"Workspace: {settings.workspace}\nPlatform: {platform.system()}")
+    sections.append(_environment_section(settings))
     sections.append(TOOL_GUIDELINES)
 
     agents = res.agents_md.strip()
