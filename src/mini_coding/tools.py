@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import re
+from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
 from typing import Any
@@ -14,6 +17,10 @@ MAX_READ_CHARS = 20_000
 MAX_OUTPUT_CHARS = 20_000
 DEFAULT_TIMEOUT_SECONDS = 60.0
 MAX_TIMEOUT_SECONDS = 600.0
+MAX_GLOB_RESULTS = 200
+MAX_GREP_MATCHES = 50
+MAX_GREP_FILE_BYTES = 1_000_000
+GREP_SKIP_DIRS = {".git", ".venv", "__pycache__"}
 
 
 def _resolve(workspace: Path, raw_path: object) -> Path:
@@ -220,6 +227,119 @@ async def _kill(process: asyncio.subprocess.Process) -> None:
         await process.wait()
 
 
+class GlobTool:
+    name = "glob"
+    description = "Find files in the workspace matching a glob pattern such as '**/*.py'."
+    parameters: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string", "description": "Glob pattern relative to the workspace."},
+        },
+        "required": ["pattern"],
+        "additionalProperties": False,
+    }
+
+    async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+        pattern = arguments.get("pattern")
+        if not isinstance(pattern, str) or not pattern.strip():
+            return AgentToolResult("pattern must be a non-empty string", is_error=True)
+        if Path(pattern).is_absolute() or ".." in Path(pattern).parts:
+            return AgentToolResult(f"pattern escapes the workspace: {pattern}", is_error=True)
+        root = ctx.workspace.resolve()
+        try:
+            matches = sorted(
+                path.relative_to(root).as_posix()
+                for path in root.glob(pattern)
+                if path.is_file() and path.resolve().is_relative_to(root)
+            )
+        except (ValueError, NotImplementedError, OSError) as exc:
+            return AgentToolResult(f"invalid glob pattern: {exc}", is_error=True)
+        truncated = len(matches) > MAX_GLOB_RESULTS
+        if truncated:
+            matches = matches[:MAX_GLOB_RESULTS]
+        body = "\n".join(matches)
+        if truncated:
+            body += f"\n... [truncated at {MAX_GLOB_RESULTS} results]"
+        return AgentToolResult(body or "(no matches)")
+
+
+class GrepTool:
+    name = "grep"
+    description = (
+        "Search workspace files for a Python regular expression and return "
+        "'path:line: text' matches."
+    )
+    parameters: dict[str, Any] = {
+        "type": "object",
+        "properties": {
+            "pattern": {"type": "string", "description": "Python regular expression."},
+            "path": {
+                "type": "string",
+                "description": "Optional file or directory relative to the workspace.",
+            },
+        },
+        "required": ["pattern"],
+        "additionalProperties": False,
+    }
+
+    async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+        raw_pattern = arguments.get("pattern")
+        if not isinstance(raw_pattern, str) or not raw_pattern:
+            return AgentToolResult("pattern must be a non-empty string", is_error=True)
+        try:
+            regex = re.compile(raw_pattern)
+        except re.error as exc:
+            return AgentToolResult(f"invalid regular expression: {exc}", is_error=True)
+        raw_path = arguments.get("path")
+        try:
+            target = (
+                _resolve(ctx.workspace, raw_path)
+                if raw_path is not None
+                else ctx.workspace.resolve()
+            )
+        except ValueError as exc:
+            return AgentToolResult(str(exc), is_error=True)
+        if not target.exists():
+            return AgentToolResult(f"Path not found: {raw_path}", is_error=True)
+
+        files = [target] if target.is_file() else list(_iter_files(target))
+        matches: list[str] = []
+        truncated = False
+        for file in files:
+            try:
+                if file.stat().st_size > MAX_GREP_FILE_BYTES:
+                    continue
+                text = file.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if "\x00" in text:
+                continue
+            display = _display(ctx.workspace, file)
+            for line_number, line in enumerate(text.splitlines(), start=1):
+                if not regex.search(line):
+                    continue
+                matches.append(f"{display}:{line_number}: {line}")
+                if len(matches) >= MAX_GREP_MATCHES:
+                    truncated = True
+                    break
+            if truncated:
+                break
+
+        if not matches:
+            return AgentToolResult("(no matches)")
+        body = "\n".join(matches)
+        if truncated:
+            body += f"\n... [truncated at {MAX_GREP_MATCHES} matches]"
+        return AgentToolResult(body)
+
+
+def _iter_files(root: Path) -> Iterator[Path]:
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(name for name in dirnames if name not in GREP_SKIP_DIRS)
+        for filename in sorted(filenames):
+            yield Path(dirpath) / filename
+
+
 def create_coding_tools() -> ToolRegistry:
-    """Build the built-in read / write / edit / bash toolset."""
-    return ToolRegistry([ReadTool(), WriteTool(), EditTool(), BashTool()])
+    """Build the built-in read / write / edit / bash / glob / grep toolset."""
+    return ToolRegistry([ReadTool(), WriteTool(), EditTool(), BashTool(), GlobTool(), GrepTool()])

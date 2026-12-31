@@ -1,11 +1,16 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 from mini_agent.cancel import CancelToken
 from mini_agent.tools import ToolContext
+from mini_coding import tools as tools_module
 from mini_coding.tools import (
     BashTool,
     EditTool,
+    GlobTool,
+    GrepTool,
     ReadTool,
     WriteTool,
     create_coding_tools,
@@ -17,7 +22,7 @@ def _ctx(tmp_path: Path) -> ToolContext:
 
 
 def test_coding_tools_expose_expected_names() -> None:
-    assert create_coding_tools().names() == ["read", "write", "edit", "bash"]
+    assert create_coding_tools().names() == ["read", "write", "edit", "bash", "glob", "grep"]
 
 
 async def test_write_and_read_round_trip(tmp_path: Path) -> None:
@@ -93,3 +98,91 @@ async def test_bash_returns_early_when_already_cancelled(tmp_path: Path) -> None
     )
     assert result.is_error
     assert "Cancelled" in result.content
+
+
+async def test_glob_finds_files_sorted(tmp_path: Path) -> None:
+    (tmp_path / "sub").mkdir()
+    (tmp_path / "b.txt").write_text("b", encoding="utf-8")
+    (tmp_path / "a.txt").write_text("a", encoding="utf-8")
+    (tmp_path / "sub" / "c.py").write_text("c", encoding="utf-8")
+
+    text_files = await GlobTool().run({"pattern": "**/*.txt"}, _ctx(tmp_path))
+    assert text_files.content == "a.txt\nb.txt"
+
+    python_files = await GlobTool().run({"pattern": "**/*.py"}, _ctx(tmp_path))
+    assert python_files.content == "sub/c.py"
+
+
+async def test_glob_rejects_patterns_outside_workspace(tmp_path: Path) -> None:
+    outside = await GlobTool().run({"pattern": "../*"}, _ctx(tmp_path))
+    assert outside.is_error
+    assert "escapes" in outside.content
+
+    absolute = await GlobTool().run({"pattern": str(tmp_path / "*")}, _ctx(tmp_path))
+    assert absolute.is_error
+    assert "escapes" in absolute.content
+
+
+async def test_glob_truncates_results(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for index in range(4):
+        (tmp_path / f"f{index}.txt").write_text("x", encoding="utf-8")
+    monkeypatch.setattr(tools_module, "MAX_GLOB_RESULTS", 2)
+
+    result = await GlobTool().run({"pattern": "*.txt"}, _ctx(tmp_path))
+
+    assert "f0.txt\nf1.txt" in result.content
+    assert "f2.txt" not in result.content
+    assert "truncated at 2 results" in result.content
+
+
+async def test_grep_finds_matches_with_line_numbers(tmp_path: Path) -> None:
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text(
+        "alpha\nneedle here\nbeta\nneedle again\n", encoding="utf-8"
+    )
+    ctx = _ctx(tmp_path)
+
+    result = await GrepTool().run({"pattern": "needle"}, ctx)
+    assert result.content == "src/app.py:2: needle here\nsrc/app.py:4: needle again"
+
+    single = await GrepTool().run({"pattern": "needle", "path": "src/app.py"}, ctx)
+    assert single.content == "src/app.py:2: needle here\nsrc/app.py:4: needle again"
+
+    missing = await GrepTool().run({"pattern": "needle", "path": "nope.py"}, ctx)
+    assert missing.is_error
+    assert "not found" in missing.content
+
+
+async def test_grep_skips_ignored_directories(tmp_path: Path) -> None:
+    (tmp_path / ".git").mkdir()
+    (tmp_path / ".git" / "config.py").write_text("needle", encoding="utf-8")
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "mod.py").write_text("needle", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "main.py").write_text("needle", encoding="utf-8")
+
+    result = await GrepTool().run({"pattern": "needle"}, _ctx(tmp_path))
+
+    assert result.content == "src/main.py:1: needle"
+
+
+async def test_grep_rejects_invalid_regex_and_escaping_path(tmp_path: Path) -> None:
+    ctx = _ctx(tmp_path)
+
+    invalid = await GrepTool().run({"pattern": "("}, ctx)
+    assert invalid.is_error
+    assert "invalid regular expression" in invalid.content
+
+    escape = await GrepTool().run({"pattern": "x", "path": "../secret.txt"}, ctx)
+    assert escape.is_error
+    assert "escapes" in escape.content
+
+
+async def test_grep_truncates_matches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "hits.txt").write_text("needle\nneedle\nneedle\n", encoding="utf-8")
+    monkeypatch.setattr(tools_module, "MAX_GREP_MATCHES", 2)
+
+    result = await GrepTool().run({"pattern": "needle"}, _ctx(tmp_path))
+
+    assert result.content.count("hits.txt:") == 2
+    assert "truncated at 2 matches" in result.content

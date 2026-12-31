@@ -10,13 +10,13 @@ from pathlib import Path
 from rich.console import Console
 
 from mini_agent import __version__
-from mini_agent.events import CompactionFinished, CompactionStarted
-from mini_agent.provider import ModelProvider, ProviderError
+from mini_agent.provider import ModelProvider
 from mini_agent.session import JsonlSessionStorage, SessionError
 from mini_ai.openai_compatible import OpenAICompatibleProvider
 from mini_ai.retry import RetryPolicy
+from mini_coding.approvals import make_approver
+from mini_coding.commands import CommandRegistry, default_commands
 from mini_coding.config import DEFAULT_BASE_URL, ConfigError, Settings, load_settings
-from mini_coding.context_window import CompactionError
 from mini_coding.paths import latest_session_path, new_session_path
 from mini_coding.render import Renderer
 from mini_coding.session import CodingSession
@@ -49,6 +49,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-session", action="store_true", help="do not persist messages")
     parser.add_argument("--no-retry", action="store_true", help="disable provider retries")
+    parser.add_argument(
+        "--no-agents-md",
+        action="store_true",
+        help="do not load AGENTS.md into the system prompt",
+    )
+    approval = parser.add_mutually_exclusive_group()
+    approval.add_argument(
+        "--yolo",
+        action="store_true",
+        help="auto-approve every tool call (approval mode: auto)",
+    )
+    approval.add_argument(
+        "--readonly",
+        action="store_true",
+        help="deny non-read-only tool calls (approval mode: readonly)",
+    )
     parser.add_argument("--version", action="version", version=f"mini-agent {__version__}")
     return parser
 
@@ -91,30 +107,11 @@ async def _run_prompt(session: CodingSession, text: str, renderer: Renderer) -> 
         renderer.console.print("\n[yellow]cancelled[/]")
 
 
-async def _run_compact(session: CodingSession, renderer: Renderer) -> None:
-    try:
-        result = await session.compact()
-    except (ProviderError, CompactionError) as exc:
-        renderer.console.print(f"[red]error:[/] compaction failed: {exc}")
-        return
-    if result is None:
-        renderer.console.print("[dim]nothing to compact[/]")
-        return
-    renderer.render(CompactionStarted(tokens_before=result.tokens_before))
-    renderer.render(
-        CompactionFinished(
-            tokens_before=result.tokens_before,
-            tokens_after=result.tokens_after,
-            removed=result.removed,
-        )
-    )
-
-
-async def _repl(session: CodingSession, renderer: Renderer) -> int:
+async def _repl(session: CodingSession, renderer: Renderer, commands: CommandRegistry) -> int:
     settings = session.settings
     location = str(session.storage.path) if session.storage is not None else "disabled"
     renderer.console.print(
-        f"[dim]model={settings.model} workspace={settings.workspace} session={location}[/]"
+        f"[dim]model={session.model} workspace={settings.workspace} session={location}[/]"
     )
     while True:
         try:
@@ -124,17 +121,14 @@ async def _repl(session: CodingSession, renderer: Renderer) -> int:
             return 0
         if not line:
             continue
-        if line in {"exit", "quit", "/exit", "/quit"}:
+        if line in {"exit", "quit"}:
             return 0
-        if line == "/compact":
-            await _run_compact(session, renderer)
-            continue
-        if line == "/usage":
-            total = session.tracker.total
-            renderer.console.print(
-                f"[dim]usage: in={total.input_tokens} out={total.output_tokens} "
-                f"total={total.total} turns={session.tracker.turns}[/]"
-            )
+        result = await commands.dispatch(session, line)
+        if result is not None:
+            if result.should_exit:
+                return 0
+            if result.output:
+                renderer.console.print(result.output)
             continue
         await _run_prompt(session, line, renderer)
 
@@ -146,6 +140,7 @@ async def _amain(
 ) -> int:
     args = build_parser().parse_args(argv)
     console = Console()
+    approval_mode = "auto" if args.yolo else "readonly" if args.readonly else None
     try:
         settings = load_settings(
             model=args.model,
@@ -155,6 +150,8 @@ async def _amain(
             context_limit=args.context_limit,
             compaction_enabled=not args.no_compact,
             retry_max_attempts=1 if args.no_retry else None,
+            agents_md_enabled=not args.no_agents_md,
+            approval_mode=approval_mode,
         )
         factory = provider_factory or _default_provider
         provider = factory(settings)
@@ -165,14 +162,20 @@ async def _amain(
 
     renderer = Renderer(console)
     prompt = " ".join(args.prompt).strip()
+    interactive = not prompt
+    approver = make_approver(console, settings.approval_mode, interactive=interactive)
     session = await CodingSession.create(
-        settings, provider, storage=storage, interactive=not prompt
+        settings,
+        provider,
+        storage=storage,
+        interactive=interactive,
+        approver=approver,
     )
     try:
         if prompt:
             await _run_prompt(session, prompt, renderer)
             return 0
-        return await _repl(session, renderer)
+        return await _repl(session, renderer, default_commands())
     finally:
         await session.aclose()
 

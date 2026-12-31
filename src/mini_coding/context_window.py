@@ -98,12 +98,14 @@ def needs_compaction(
     messages: Sequence[Message],
     *,
     settings: Settings,
+    system_prompt: str | None = None,
     tools: Sequence[dict[str, object]] = (),
 ) -> bool:
     """Whether the request is close enough to the context limit to compact."""
     if not settings.compaction_enabled or len(messages) < 2:
         return False
-    total = estimate_context_tokens(messages, system_prompt=settings.system_prompt, tools=tools)
+    prompt = settings.system_prompt if system_prompt is None else system_prompt
+    total = estimate_context_tokens(messages, system_prompt=prompt, tools=tools)
     return total >= settings.trigger_tokens
 
 

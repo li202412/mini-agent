@@ -208,7 +208,7 @@ async def test_prompt_skips_compaction_when_disabled(tmp_path: Path) -> None:
     _ = [event async for event in session.prompt("go")]
 
     assert len(provider.requests) == 1
-    assert provider.requests[0].system_prompt == Settings().system_prompt
+    assert provider.requests[0].system_prompt.startswith(Settings().system_prompt)
 
 
 def test_settings_validation_and_env_limit(monkeypatch: pytest.MonkeyPatch) -> None:

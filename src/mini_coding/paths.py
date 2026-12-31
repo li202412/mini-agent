@@ -23,14 +23,19 @@ def sessions_dir() -> Path:
     return mini_home() / "sessions"
 
 
+def session_paths() -> list[Path]:
+    """List saved session files, most recently modified first."""
+    directory = sessions_dir()
+    if not directory.is_dir():
+        return []
+    return sorted(directory.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)
+
+
 def new_session_path(now: datetime | None = None) -> Path:
     stamp = (now or datetime.now()).strftime("%Y%m%d-%H%M%S")
     return sessions_dir() / f"{stamp}-{uuid4().hex[:6]}.jsonl"
 
 
 def latest_session_path() -> Path | None:
-    directory = sessions_dir()
-    if not directory.is_dir():
-        return None
-    files = sorted(directory.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)
+    files = session_paths()
     return files[0] if files else None

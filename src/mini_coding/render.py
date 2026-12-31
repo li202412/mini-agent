@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 
 from rich.console import Console
 from rich.markup import escape
@@ -19,6 +20,31 @@ from mini_agent.events import (
     TurnFinished,
 )
 from mini_agent.provider_events import TextDelta, ThinkingDelta
+
+if TYPE_CHECKING:
+    from mini_coding.approvals import ApprovalRequest
+
+
+def render_approval(console: Console, request: ApprovalRequest) -> None:
+    """Show the tool being approved and a colored preview of its effect."""
+    console.print(f"[bold yellow]approve[/] [bold]{escape(request.tool_name)}[/]")
+    if request.preview:
+        print_diff(console, request.preview)
+
+
+def print_diff(console: Console, preview: str) -> None:
+    """Print a unified diff or command preview with +/- coloring."""
+    for line in preview.splitlines():
+        style: str | None = None
+        if line.startswith(("+++", "---")):
+            style = "dim"
+        elif line.startswith("@@"):
+            style = "cyan"
+        elif line.startswith("+"):
+            style = "green"
+        elif line.startswith("-"):
+            style = "red"
+        console.print(line, style=style, markup=False, highlight=False)
 
 
 class Renderer:

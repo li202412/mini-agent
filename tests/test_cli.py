@@ -3,7 +3,8 @@ from typing import Any
 
 import pytest
 
-from mini_agent.provider_events import ProviderDone, TextDelta
+from mini_agent.messages import ToolCall
+from mini_agent.provider_events import ProviderDone, TextDelta, ToolCallReady
 from mini_agent.session import JsonlSessionStorage
 from mini_agent.usage import Usage
 from mini_ai.fake import FakeProvider
@@ -106,6 +107,82 @@ def test_interactive_usage_command_reports_tokens(
     assert code == 0
     assert "tokens: in=10 out=5" in out
     assert "usage: in=10 out=5 total=15 turns=1" in out
+
+
+def test_interactive_help_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = iter(["/help", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    code = main(["--no-session", "--cwd", str(tmp_path)], provider_factory=_factory(FakeProvider()))
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "/usage" in out
+    assert "/tools" in out
+    assert "/compact" in out
+
+
+def test_yolo_allows_tool_calls(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    provider = FakeProvider(
+        script=[
+            [
+                ToolCallReady(
+                    ToolCall(
+                        id="c1",
+                        name="write",
+                        arguments={"path": "note.txt", "content": "hi"},
+                    )
+                ),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+
+    code = main(
+        ["--no-session", "--yolo", "--cwd", str(tmp_path), "write a note"],
+        provider_factory=_factory(provider),
+    )
+    capsys.readouterr()
+
+    assert code == 0
+    assert (tmp_path / "note.txt").read_text(encoding="utf-8") == "hi"
+
+
+def test_non_interactive_denies_unapproved_tool_calls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.delenv("MINI_APPROVAL", raising=False)
+    provider = FakeProvider(
+        script=[
+            [
+                ToolCallReady(
+                    ToolCall(
+                        id="c1",
+                        name="write",
+                        arguments={"path": "note.txt", "content": "hi"},
+                    )
+                ),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path), "write a note"],
+        provider_factory=_factory(provider),
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert not (tmp_path / "note.txt").exists()
+    assert "denied" in out
+    assert "--yolo" in out
 
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:

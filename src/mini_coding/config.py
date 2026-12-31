@@ -6,8 +6,10 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import cast
 
 from mini_ai.env import env_api_key, env_base_url, env_model
+from mini_coding.approvals import APPROVAL_MODES, ApprovalMode
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
@@ -41,6 +43,8 @@ class Settings:
     compact_keep_tokens: int | None = None
     compaction_enabled: bool = True
     retry_max_attempts: int = DEFAULT_RETRY_MAX_ATTEMPTS
+    agents_md_enabled: bool = True
+    approval_mode: ApprovalMode = "ask"
 
     def __post_init__(self) -> None:
         if self.max_turns < 1:
@@ -53,6 +57,10 @@ class Settings:
             raise ConfigError("compact_keep_tokens must be at least 1")
         if self.retry_max_attempts < 1:
             raise ConfigError("retry_max_attempts must be at least 1")
+        if self.approval_mode not in APPROVAL_MODES:
+            raise ConfigError(
+                f"invalid approval mode: {self.approval_mode!r} (expected ask, auto, or readonly)"
+            )
         object.__setattr__(self, "workspace", Path(self.workspace).expanduser().resolve())
         object.__setattr__(self, "base_url", self.base_url.rstrip("/"))
 
@@ -79,6 +87,8 @@ def load_settings(
     context_limit: int | None = None,
     compaction_enabled: bool = True,
     retry_max_attempts: int | None = None,
+    agents_md_enabled: bool = True,
+    approval_mode: str | None = None,
     env: Mapping[str, str] | None = None,
 ) -> Settings:
     """Build settings from explicit values, falling back to environment variables."""
@@ -104,5 +114,9 @@ def load_settings(
         compaction_enabled=compaction_enabled,
         retry_max_attempts=(
             retry_max_attempts if retry_max_attempts is not None else DEFAULT_RETRY_MAX_ATTEMPTS
+        ),
+        agents_md_enabled=agents_md_enabled,
+        approval_mode=cast(
+            ApprovalMode, approval_mode or environment.get("MINI_APPROVAL") or "ask"
         ),
     )

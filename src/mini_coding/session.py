@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
+from rich.console import Console
+
 from mini_agent.cancel import CancelToken
 from mini_agent.events import (
     AgentError,
@@ -19,6 +21,7 @@ from mini_agent.session import JsonlSessionStorage
 from mini_agent.tool_history import repair_tool_history
 from mini_agent.tools import ToolRegistry
 from mini_agent.usage import Usage
+from mini_coding.approvals import Approver, make_approver, make_before_tool_call
 from mini_coding.config import Settings
 from mini_coding.context_window import (
     CompactionError,
@@ -27,6 +30,7 @@ from mini_coding.context_window import (
     estimate_history_tokens,
     needs_compaction,
 )
+from mini_coding.system_prompt import PromptResources, build_system_prompt, discover_agents_md
 from mini_coding.tools import create_coding_tools
 
 
@@ -66,6 +70,8 @@ class CodingSession:
         self.harness = harness
         self.interactive = interactive
         self.tracker = UsageTracker()
+        provider_model = getattr(provider, "model", None)
+        self.model = provider_model if isinstance(provider_model, str) else settings.model
 
     @classmethod
     async def create(
@@ -75,6 +81,7 @@ class CodingSession:
         *,
         storage: JsonlSessionStorage | None = None,
         interactive: bool = False,
+        approver: Approver | None = None,
     ) -> CodingSession:
         """Assemble a session from settings, provider, and optional storage."""
         history: list[Message] = []
@@ -84,14 +91,20 @@ class CodingSession:
                 storage.rewrite(repaired)
             history = list(storage.messages)
         tools = create_coding_tools()
+        resources = PromptResources(
+            agents_md=discover_agents_md(settings.workspace) if settings.agents_md_enabled else "",
+        )
+        if approver is None and settings.approval_mode != "auto":
+            approver = make_approver(Console(), settings.approval_mode, interactive=interactive)
         harness = AgentHarness(
             AgentHarnessConfig(
                 provider=provider,
-                system_prompt=settings.system_prompt,
+                system_prompt=build_system_prompt(settings, resources),
                 tools=tools,
                 workspace=settings.workspace,
                 max_turns=settings.max_turns,
                 on_message=storage.append if storage is not None else None,
+                before_tool_call=make_before_tool_call(approver, workspace=settings.workspace),
             ),
             messages=history,
         )
@@ -104,11 +117,31 @@ class CodingSession:
             interactive=interactive,
         )
 
+    def set_model(self, name: str) -> None:
+        """Switch the model used for subsequent requests."""
+        self.model = name
+        if isinstance(getattr(self.provider, "model", None), str):
+            self.provider.model = name  # type: ignore[attr-defined]
+
+    def use_storage(self, storage: JsonlSessionStorage | None) -> None:
+        """Switch the active session storage and replay its messages."""
+        if storage is not None:
+            repaired = repair_tool_history(storage.messages)
+            if repaired != storage.messages:
+                storage.rewrite(repaired)
+        self.storage = storage
+        self.harness.config.on_message = storage.append if storage is not None else None
+        self.harness.replace_messages(storage.messages if storage is not None else [])
+        self.tracker = UsageTracker()
+
     async def prompt(self, text: str) -> AsyncIterator[AgentEvent]:
         """Compact when needed, then stream one prompt through the harness."""
         compaction_usage: Usage | None = None
         if needs_compaction(
-            self.harness.messages, settings=self.settings, tools=self.tools.schemas()
+            self.harness.messages,
+            settings=self.settings,
+            system_prompt=self.harness.config.system_prompt,
+            tools=self.tools.schemas(),
         ):
             yield CompactionStarted(tokens_before=estimate_history_tokens(self.harness.messages))
             try:
