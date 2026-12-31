@@ -17,10 +17,10 @@
   <text x="24" y="85" fill="#c9d1d9" font-weight="400"> </text>
   <text x="24" y="108" fill="#c9d1d9" font-weight="400">-&gt; write {"path": "greet.py", "content": "def greet(name):\n    return f\"hi, {name}!\"\n"}</text>
   <text x="24" y="131" fill="#c9d1d9" font-weight="400">ok write Wrote 43 characters to greet.py</text>
-  <text x="24" y="154" fill="#c9d1d9" font-weight="400">tokens: in=812 out=46</text>
+  <text x="24" y="154" fill="#c9d1d9" font-weight="400">tokens: in=812 out=46  ttft=172ms  speed=267.4 tok/s</text>
   <text x="24" y="177" fill="#c9d1d9" font-weight="400">-&gt; bash {"command": "python -c \"from greet import greet; print(greet('mini'))\""}</text>
   <text x="24" y="200" fill="#c9d1d9" font-weight="400">ok bash hi, mini!</text>
-  <text x="24" y="223" fill="#c9d1d9" font-weight="400">tokens: in=921 out=33</text>
+  <text x="24" y="223" fill="#c9d1d9" font-weight="400">tokens: in=921 out=33  ttft=0ms</text>
   <text x="24" y="246" fill="#c9d1d9" font-weight="400">已创建 greet.py 定义 greet(name)，并运行验证输出 hi, mini!。</text>
-  <text x="24" y="269" fill="#c9d1d9" font-weight="400">tokens: in=1004 out=24</text>
+  <text x="24" y="269" fill="#c9d1d9" font-weight="400">tokens: in=1004 out=24  ttft=0ms</text>
 </svg>
