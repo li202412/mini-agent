@@ -1,0 +1,53 @@
+[task]
+id = "search-and-report"
+prompt = "Search the workspace for every file that contains TODO. Write the relative paths of those files, one per line and sorted alphabetically, to todos.txt. Do not include files that do not contain TODO."
+max_turns = 8
+
+[files]
+"src/a.py" = """
+# TODO: handle empty input
+def a():
+    return 1
+"""
+"src/b.py" = """
+def b():
+    return 2
+"""
+"src/c.py" = """
+# TODO: rename helper
+def c():
+    return 3
+"""
+"docs/notes.md" = """
+TODO: write documentation
+"""
+"README.md" = """
+# demo project
+
+Nothing to do here.
+"""
+
+[[checks]]
+type = "file_contains"
+path = "todos.txt"
+text = "docs/notes.md"
+
+[[checks]]
+type = "file_contains"
+path = "todos.txt"
+text = "src/a.py"
+
+[[checks]]
+type = "file_contains"
+path = "todos.txt"
+text = "src/c.py"
+
+[[checks]]
+type = "file_not_contains"
+path = "todos.txt"
+text = "src/b.py"
+
+[[checks]]
+type = "file_not_contains"
+path = "todos.txt"
+text = "README.md"

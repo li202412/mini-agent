@@ -11,7 +11,15 @@ from mini_coding.evals.models import (
     FileExists,
     FileNotContains,
 )
-from mini_coding.evals.runner import render_report, results_to_json, run_eval, run_task
+from mini_coding.evals.runner import (
+    comparison_to_json,
+    load_results,
+    render_comparison,
+    render_report,
+    results_to_json,
+    run_eval,
+    run_task,
+)
 
 __all__ = [
     "CheckResult",
@@ -22,9 +30,12 @@ __all__ = [
     "FileContains",
     "FileExists",
     "FileNotContains",
+    "comparison_to_json",
     "default_tasks_dir",
+    "load_results",
     "load_task_file",
     "load_tasks",
+    "render_comparison",
     "render_report",
     "results_to_json",
     "run_eval",

@@ -1,0 +1,41 @@
+[task]
+id = "fix-boundary-case"
+prompt = "Run the test suite and fix parser.py so parse_positive rejects empty input and zero as well as negative numbers. Make sure every test passes."
+max_turns = 8
+
+[files]
+"parser.py" = """
+def parse_positive(text):
+    value = int(text)
+    if value < 0:
+        raise ValueError("must be positive")
+    return value
+"""
+"test_parser.py" = """
+import pytest
+
+from parser import parse_positive
+
+
+def test_positive():
+    assert parse_positive("3") == 3
+
+
+def test_zero_rejected():
+    with pytest.raises(ValueError):
+        parse_positive("0")
+
+
+def test_empty_rejected():
+    with pytest.raises(ValueError):
+        parse_positive("")
+"""
+
+[[checks]]
+type = "file_contains"
+path = "parser.py"
+text = "<= 0"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"

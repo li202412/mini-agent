@@ -15,15 +15,19 @@ from mini_agent.usage import Usage
 from mini_ai.fake import FakeProvider
 from mini_coding.cli import main
 from mini_coding.evals import (
+    CheckResult,
     CommandSucceeds,
     EvalResult,
     EvalTask,
     FileContains,
     FileExists,
     FileNotContains,
+    comparison_to_json,
     default_tasks_dir,
+    load_results,
     load_task_file,
     load_tasks,
+    render_comparison,
     render_report,
     results_to_json,
     run_eval,
@@ -45,7 +49,7 @@ def _factory(provider: FakeProvider) -> Any:
 def test_load_default_tasks() -> None:
     tasks = load_tasks(default_tasks_dir())
 
-    assert len(tasks) >= 4
+    assert len(tasks) >= 7
     ids = [task.id for task in tasks]
     assert len(ids) == len(set(ids))
     for task in tasks:
@@ -380,6 +384,322 @@ def test_cli_eval_reports_missing_tasks_dir(
 
     assert code == 2
     assert "not found" in capsys.readouterr().out
+
+
+def _eval_result(
+    task_id: str,
+    *,
+    passed: bool = True,
+    turns: int = 1,
+    input_tokens: int = 10,
+    output_tokens: int = 5,
+    seconds: float = 1.0,
+    error: str | None = None,
+) -> EvalResult:
+    return EvalResult(
+        task_id=task_id,
+        passed=passed,
+        checks=(CheckResult(f"{task_id} check", passed),),
+        stop_reason="completed",
+        turns=turns,
+        usage=Usage(input_tokens=input_tokens, output_tokens=output_tokens),
+        duration_seconds=seconds,
+        error=error,
+    )
+
+
+def test_load_results_roundtrip(tmp_path: Path) -> None:
+    results = [
+        _eval_result("a", seconds=1.25),
+        _eval_result(
+            "b",
+            passed=False,
+            turns=3,
+            input_tokens=1,
+            output_tokens=2,
+            seconds=0.5,
+            error="boom",
+        ),
+    ]
+    path = tmp_path / "results.json"
+    path.write_text(results_to_json(results), encoding="utf-8")
+
+    assert load_results(path) == results
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "{not json",
+        "{}",
+        '[{"task_id": "a"}]',
+        "[1]",
+        '[{"task_id": "a", "passed": "yes"}]',
+    ],
+)
+def test_load_results_rejects_bad_input(tmp_path: Path, content: str) -> None:
+    path = tmp_path / "bad.json"
+    path.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError):
+        load_results(path)
+
+
+def test_load_results_rejects_missing_file(tmp_path: Path) -> None:
+    with pytest.raises(ValueError):
+        load_results(tmp_path / "missing.json")
+
+
+def test_comparison_to_json_classifies_changes() -> None:
+    baseline = [
+        _eval_result("same", passed=True),
+        _eval_result("improved", passed=False),
+        _eval_result("regressed", passed=True),
+        _eval_result("missing", passed=True),
+    ]
+    current = [
+        _eval_result("same", passed=True),
+        _eval_result("improved", passed=True),
+        _eval_result("regressed", passed=False),
+        _eval_result("new", passed=False),
+    ]
+
+    payload = json.loads(comparison_to_json(baseline, current))
+
+    assert [item["task_id"] for item in payload] == [
+        "same",
+        "improved",
+        "regressed",
+        "new",
+        "missing",
+    ]
+    assert [item["change"] for item in payload] == [
+        "same",
+        "improved",
+        "regressed",
+        "new",
+        "missing",
+    ]
+    new_item = payload[3]
+    assert new_item["baseline"] is None
+    assert new_item["current"]["passed"] is False
+    missing_item = payload[4]
+    assert missing_item["current"] is None
+    assert missing_item["baseline"]["passed"] is True
+
+
+def test_render_comparison_outputs_table_and_summary() -> None:
+    baseline = [
+        _eval_result("alpha", passed=False, turns=1, input_tokens=10, output_tokens=5, seconds=1.0)
+    ]
+    current = [
+        _eval_result("alpha", passed=True, turns=2, input_tokens=20, output_tokens=10, seconds=2.5)
+    ]
+    buffer = io.StringIO()
+
+    render_comparison(baseline, current, Console(file=buffer, width=200))
+    output = buffer.getvalue()
+
+    assert "alpha" in output
+    assert "passed" in output
+    assert "improved" in output
+    assert "+1" in output
+    assert "+15" in output
+    assert "+1.50s" in output
+    assert "current 1/1 passed (baseline 0/1)" in output
+
+
+def test_cli_eval_save_and_compare(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    tasks_dir = _write_task_dir(tmp_path)
+    baseline_path = tmp_path / "baseline.json"
+    provider = FakeProvider(
+        script=[
+            [TextDelta("done"), ProviderDone(usage=Usage(input_tokens=2, output_tokens=1))],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+
+    code = main(
+        ["eval", "--tasks", str(tasks_dir), "--json", "--save", str(baseline_path)],
+        provider_factory=_factory(provider),
+    )
+    payload = json.loads(capsys.readouterr().out)
+
+    assert code == 1
+    saved = load_results(baseline_path)
+    assert [result.task_id for result in saved] == [item["task_id"] for item in payload]
+    assert [result.passed for result in saved] == [item["passed"] for item in payload]
+
+    compare_provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+    code = main(
+        [
+            "eval",
+            "--tasks",
+            str(tasks_dir),
+            "--filter",
+            "pass",
+            "--json",
+            "--compare",
+            str(baseline_path),
+        ],
+        provider_factory=_factory(compare_provider),
+    )
+    comparison = json.loads(capsys.readouterr().out)
+
+    assert code == 0
+    assert [(item["task_id"], item["change"]) for item in comparison] == [
+        ("pass-task", "same"),
+        ("fail-task", "missing"),
+    ]
+
+    table_provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+    code = main(
+        [
+            "eval",
+            "--tasks",
+            str(tasks_dir),
+            "--filter",
+            "pass",
+            "--compare",
+            str(baseline_path),
+        ],
+        provider_factory=_factory(table_provider),
+    )
+    output = capsys.readouterr().out
+
+    assert code == 0
+    assert "pass-task" in output
+    assert "current 1/1 passed (baseline 1/2)" in output
+
+
+def test_cli_eval_compare_rejects_bad_baseline(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks_dir = _write_task_dir(tmp_path)
+    baseline = tmp_path / "bad.json"
+    baseline.write_text("{not json", encoding="utf-8")
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    code = main(
+        [
+            "eval",
+            "--tasks",
+            str(tasks_dir),
+            "--filter",
+            "pass",
+            "--compare",
+            str(baseline),
+        ],
+        provider_factory=_factory(provider),
+    )
+    output = capsys.readouterr().out
+
+    assert code == 2
+    assert "error:" in output
+
+
+def test_cli_eval_save_requires_existing_parent(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks_dir = _write_task_dir(tmp_path)
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    code = main(
+        [
+            "eval",
+            "--tasks",
+            str(tasks_dir),
+            "--filter",
+            "pass",
+            "--save",
+            str(tmp_path / "missing" / "out.json"),
+        ],
+        provider_factory=_factory(provider),
+    )
+    output = capsys.readouterr().out
+
+    assert code == 2
+    assert "error:" in output
+
+
+async def test_new_tasks_pass_with_expected_solutions() -> None:
+    tasks = {task.id: task for task in load_tasks(default_tasks_dir())}
+
+    add_provider = FakeProvider(
+        script=[
+            [
+                _tool_call(
+                    "c1",
+                    "write",
+                    {
+                        "path": "strings.py",
+                        "content": (
+                            "def shout(text):\n"
+                            "    return text.upper()\n"
+                            "\n"
+                            "\n"
+                            "def whisper(text):\n"
+                            "    return text.lower()\n"
+                        ),
+                    },
+                ),
+                _tool_call(
+                    "c2",
+                    "write",
+                    {
+                        "path": "main.py",
+                        "content": (
+                            "from strings import shout, whisper\n"
+                            "\n"
+                            'print(shout("hi"))\n'
+                            'print(whisper("HELLO"))\n'
+                        ),
+                    },
+                ),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+    add_result = await run_task(tasks["add-function-and-use"], add_provider)
+    assert add_result.passed, add_result.checks
+
+    search_provider = FakeProvider(
+        script=[
+            [
+                _tool_call(
+                    "c1",
+                    "write",
+                    {"path": "todos.txt", "content": "docs/notes.md\nsrc/a.py\nsrc/c.py\n"},
+                ),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+    search_result = await run_task(tasks["search-and-report"], search_provider)
+    assert search_result.passed, search_result.checks
+
+    fixed_parser = (
+        "def parse_positive(text):\n"
+        "    if not text:\n"
+        '        raise ValueError("must be positive")\n'
+        "    value = int(text)\n"
+        "    if value <= 0:\n"
+        '        raise ValueError("must be positive")\n'
+        "    return value\n"
+    )
+    fix_provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "write", {"path": "parser.py", "content": fixed_parser}),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+    fix_result = await run_task(tasks["fix-boundary-case"], fix_provider)
+    assert fix_result.passed, fix_result.checks
 
 
 def test_cli_sessions_subcommand(

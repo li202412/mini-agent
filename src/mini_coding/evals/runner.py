@@ -9,6 +9,7 @@ import tempfile
 import time
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from rich.console import Console
 from rich.markup import escape
@@ -165,6 +166,200 @@ def results_to_json(results: Sequence[EvalResult]) -> str:
         for result in results
     ]
     return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+def load_results(path: Path) -> list[EvalResult]:
+    """Load a results JSON array produced by :func:`results_to_json`."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise ValueError(f"failed to load eval results {path}: {exc}") from exc
+    if not isinstance(raw, list):
+        raise ValueError(f"{path}: expected a JSON array of results")
+    results: list[EvalResult] = []
+    for index, item in enumerate(raw):
+        if not isinstance(item, dict):
+            raise ValueError(f"{path}: result #{index} must be an object")
+        results.append(_parse_result(f"{path}: result #{index}", item))
+    return results
+
+
+def _parse_result(where: str, item: dict[str, Any]) -> EvalResult:
+    error = item.get("error")
+    if error is not None and not isinstance(error, str):
+        raise ValueError(f"{where}: error must be a string or null")
+    raw_usage = item.get("usage")
+    if not isinstance(raw_usage, dict):
+        raise ValueError(f"{where}: usage must be an object")
+    raw_checks = item.get("checks")
+    if not isinstance(raw_checks, list):
+        raise ValueError(f"{where}: checks must be an array")
+    checks: list[CheckResult] = []
+    for raw_check in raw_checks:
+        if not isinstance(raw_check, dict):
+            raise ValueError(f"{where}: each check must be an object")
+        checks.append(
+            CheckResult(
+                description=_require_str(raw_check, "description", where),
+                passed=_require_bool(raw_check, "passed", where),
+                detail=_require_str(raw_check, "detail", where),
+            )
+        )
+    return EvalResult(
+        task_id=_require_str(item, "task_id", where),
+        passed=_require_bool(item, "passed", where),
+        checks=tuple(checks),
+        stop_reason=_require_str(item, "stop_reason", where),
+        turns=_require_int(item, "turns", where),
+        usage=Usage(
+            input_tokens=_require_int(raw_usage, "input_tokens", where),
+            output_tokens=_require_int(raw_usage, "output_tokens", where),
+        ),
+        duration_seconds=_require_number(item, "duration_seconds", where),
+        error=error,
+    )
+
+
+def _require_str(data: dict[str, Any], key: str, where: str) -> str:
+    value = data.get(key)
+    if not isinstance(value, str):
+        raise ValueError(f"{where}: {key} must be a string")
+    return value
+
+
+def _require_bool(data: dict[str, Any], key: str, where: str) -> bool:
+    value = data.get(key)
+    if not isinstance(value, bool):
+        raise ValueError(f"{where}: {key} must be a boolean")
+    return value
+
+
+def _require_int(data: dict[str, Any], key: str, where: str) -> int:
+    value = data.get(key)
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(f"{where}: {key} must be an integer")
+    return value
+
+
+def _require_number(data: dict[str, Any], key: str, where: str) -> float:
+    value = data.get(key)
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(f"{where}: {key} must be a number")
+    return float(value)
+
+
+def _summary(result: EvalResult) -> dict[str, Any]:
+    return {
+        "passed": result.passed,
+        "turns": result.turns,
+        "tokens": result.usage.total,
+        "seconds": round(result.duration_seconds, 3),
+    }
+
+
+def _change(baseline: EvalResult | None, current: EvalResult | None) -> str:
+    if baseline is None:
+        return "new"
+    if current is None:
+        return "missing"
+    if baseline.passed == current.passed:
+        return "same"
+    return "improved" if current.passed else "regressed"
+
+
+def _comparison_rows(
+    baseline: Sequence[EvalResult],
+    current: Sequence[EvalResult],
+) -> list[tuple[str, str, EvalResult | None, EvalResult | None]]:
+    baseline_by_id = {result.task_id: result for result in baseline}
+    current_by_id = {result.task_id: result for result in current}
+    rows: list[tuple[str, str, EvalResult | None, EvalResult | None]] = []
+    for result in current:
+        previous = baseline_by_id.get(result.task_id)
+        rows.append((result.task_id, _change(previous, result), previous, result))
+    for result in baseline:
+        if result.task_id not in current_by_id:
+            rows.append((result.task_id, "missing", result, None))
+    return rows
+
+
+def comparison_to_json(baseline: Sequence[EvalResult], current: Sequence[EvalResult]) -> str:
+    """Serialize a baseline/current comparison as a JSON array."""
+    payload = [
+        {
+            "task_id": task_id,
+            "change": change,
+            "baseline": _summary(previous) if previous is not None else None,
+            "current": _summary(result) if result is not None else None,
+        }
+        for task_id, change, previous, result in _comparison_rows(baseline, current)
+    ]
+    return json.dumps(payload, ensure_ascii=False, indent=2)
+
+
+_CHANGE_COLORS = {
+    "improved": "green",
+    "regressed": "red",
+    "new": "cyan",
+    "missing": "yellow",
+    "same": "dim",
+}
+
+
+def render_comparison(
+    baseline: Sequence[EvalResult],
+    current: Sequence[EvalResult],
+    console: Console | None = None,
+) -> None:
+    """Print a rich table comparing current results against a saved baseline."""
+    target = console or Console()
+    table = Table(title="mini-agent eval comparison")
+    table.add_column("task")
+    table.add_column("baseline")
+    table.add_column("current")
+    table.add_column("Δturns", justify="right")
+    table.add_column("Δtokens", justify="right")
+    table.add_column("Δtime", justify="right")
+    table.add_column("change")
+    for task_id, change, previous, result in _comparison_rows(baseline, current):
+        if previous is not None and result is not None:
+            turns_delta = f"{result.turns - previous.turns:+d}"
+            tokens_delta = f"{result.usage.total - previous.usage.total:+d}"
+            time_delta = f"{result.duration_seconds - previous.duration_seconds:+.2f}s"
+        else:
+            turns_delta = "-"
+            tokens_delta = "-"
+            time_delta = "-"
+        color = _CHANGE_COLORS[change]
+        table.add_row(
+            escape(task_id),
+            _status(previous),
+            _status(result),
+            turns_delta,
+            tokens_delta,
+            time_delta,
+            f"[{color}]{change}[/]",
+        )
+    target.print(table)
+    current_passed = sum(1 for result in current if result.passed)
+    baseline_passed = sum(1 for result in baseline if result.passed)
+    tokens_delta_total = sum(result.usage.total for result in current) - sum(
+        result.usage.total for result in baseline
+    )
+    time_delta_total = sum(result.duration_seconds for result in current) - sum(
+        result.duration_seconds for result in baseline
+    )
+    target.print(
+        f"[bold]current {current_passed}/{len(current)} passed "
+        f"(baseline {baseline_passed}/{len(baseline)})[/]  "
+        f"Δtokens={tokens_delta_total:+d}  Δtime={time_delta_total:+.2f}s"
+    )
+
+
+def _status(result: EvalResult | None) -> str:
+    if result is None:
+        return "-"
+    return "[green]passed[/]" if result.passed else "[red]failed[/]"
 
 
 def _write_seed_files(workspace: Path, files: dict[str, str]) -> None:

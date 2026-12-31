@@ -23,8 +23,11 @@ from mini_coding.approvals import make_approver
 from mini_coding.commands import CommandRegistry, default_commands
 from mini_coding.config import DEFAULT_BASE_URL, ConfigError, Settings, load_settings
 from mini_coding.evals import (
+    comparison_to_json,
     default_tasks_dir,
+    load_results,
     load_tasks,
+    render_comparison,
     render_report,
     results_to_json,
     run_eval,
@@ -365,6 +368,12 @@ def build_eval_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json", action="store_true", help="print results as JSON")
     parser.add_argument("--timeout", type=float, help="per-task timeout in seconds")
+    parser.add_argument("--save", type=Path, help="write raw results JSON to this path")
+    parser.add_argument(
+        "--compare",
+        type=Path,
+        help="compare current results against a saved baseline JSON file",
+    )
     return parser
 
 
@@ -389,7 +398,26 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
         console.print(f"[red]error:[/] {exc}")
         return 2
     results = await run_eval(tasks, provider, timeout=args.timeout)
-    if args.json:
+    if args.save is not None:
+        if not args.save.parent.is_dir():
+            console.print(f"[red]error:[/] directory does not exist: {args.save.parent}")
+            return 2
+        try:
+            args.save.write_text(results_to_json(results) + "\n", encoding="utf-8")
+        except OSError as exc:
+            console.print(f"[red]error:[/] {exc}")
+            return 2
+    if args.compare is not None:
+        try:
+            baseline = load_results(args.compare)
+        except ValueError as exc:
+            console.print(f"[red]error:[/] {exc}")
+            return 2
+        if args.json:
+            print(comparison_to_json(baseline, results))
+        else:
+            render_comparison(baseline, results, console)
+    elif args.json:
         print(results_to_json(results))
     else:
         render_report(results, console)

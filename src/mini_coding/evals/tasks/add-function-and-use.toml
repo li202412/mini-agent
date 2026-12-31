@@ -1,0 +1,29 @@
+[task]
+id = "add-function-and-use"
+prompt = "Add a whisper(text) function to strings.py that returns text in lowercase. Then import and call whisper in main.py so running main.py prints both the shouted and whispered text."
+max_turns = 8
+
+[files]
+"strings.py" = """
+def shout(text):
+    return text.upper()
+"""
+"main.py" = """
+from strings import shout
+
+print(shout("hello"))
+"""
+
+[[checks]]
+type = "file_contains"
+path = "strings.py"
+text = "def whisper("
+
+[[checks]]
+type = "file_contains"
+path = "main.py"
+text = "whisper("
+
+[[checks]]
+type = "command_succeeds"
+command = "python main.py"
