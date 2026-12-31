@@ -37,6 +37,7 @@ def _result(
     duration: float = 1.0,
     cost: float | None = 0.01,
     error: str | None = None,
+    compactions: int = 0,
 ) -> EvalResult:
     return EvalResult(
         task_id=task_id,
@@ -48,6 +49,7 @@ def _result(
         duration_seconds=duration,
         error=error,
         cost_usd=cost,
+        compactions=compactions,
     )
 
 
@@ -302,3 +304,17 @@ async def test_run_task_respects_max_turns_override() -> None:
     assert result.stop_reason == "completed"
     assert provider.requests[0].tools == []
     assert "final turn" in provider.requests[0].system_prompt.lower()
+
+
+def test_summarize_variant_reports_mean_compactions() -> None:
+    summary = summarize_variant(
+        Variant("compacting"),
+        [
+            _result("a", passed=True, compactions=2),
+            _result("b", passed=True, compactions=4),
+        ],
+    )
+
+    assert summary.mean_compactions == pytest.approx(3.0)
+    payload = json.loads(ablation_to_json([summary]))
+    assert payload[0]["mean_compactions"] == 3.0

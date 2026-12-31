@@ -58,6 +58,21 @@ def load_task_file(path: Path) -> EvalTask:
     max_turns = task_data.get("max_turns", DEFAULT_MAX_TURNS)
     if not isinstance(max_turns, int) or isinstance(max_turns, bool) or max_turns < 1:
         raise ValueError(f"{path}: [task].max_turns must be a positive integer")
+    compaction_enabled = task_data.get("compaction_enabled")
+    if compaction_enabled is not None and not isinstance(compaction_enabled, bool):
+        raise ValueError(f"{path}: [task].compaction_enabled must be true or false")
+    context_limit = task_data.get("context_limit")
+    if context_limit is not None and (
+        not isinstance(context_limit, int) or isinstance(context_limit, bool) or context_limit < 1
+    ):
+        raise ValueError(f"{path}: [task].context_limit must be a positive integer")
+    compact_threshold = task_data.get("compact_threshold")
+    if compact_threshold is not None and (
+        isinstance(compact_threshold, bool)
+        or not isinstance(compact_threshold, (int, float))
+        or not 0 < compact_threshold <= 1
+    ):
+        raise ValueError(f"{path}: [task].compact_threshold must be in (0, 1]")
 
     raw_files = data.get("files", {})
     if not isinstance(raw_files, dict):
@@ -77,7 +92,16 @@ def load_task_file(path: Path) -> EvalTask:
     checks = tuple(_parse_check(path, raw) for raw in raw_checks)
     if not checks:
         raise ValueError(f"{path}: [[checks]] must not be empty")
-    return EvalTask(id=task_id, prompt=prompt, files=files, checks=checks, max_turns=max_turns)
+    return EvalTask(
+        id=task_id,
+        prompt=prompt,
+        files=files,
+        checks=checks,
+        max_turns=max_turns,
+        compaction_enabled=compaction_enabled,
+        context_limit=context_limit,
+        compact_threshold=(float(compact_threshold) if compact_threshold is not None else None),
+    )
 
 
 def _parse_check(source: Path, raw: object) -> EvalCheck:

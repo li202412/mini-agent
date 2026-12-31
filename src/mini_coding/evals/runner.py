@@ -17,7 +17,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from mini_agent.events import AgentError, AgentFinished, TurnFinished
+from mini_agent.events import AgentError, AgentFinished, CompactionFinished, TurnFinished
 from mini_agent.provider import ModelProvider
 from mini_agent.usage import Usage
 from mini_ai.pricing import ModelPrice, cost_for_usage
@@ -45,7 +45,7 @@ DETAIL_PREVIEW_CHARS = 120
 class EvalOptions:
     """Session settings applied to each eval run (used by ablation variants)."""
 
-    compaction_enabled: bool = False
+    compaction_enabled: bool | None = None
     parallel_tool_calls: bool = True
     wrap_up_final_turn: bool = True
     context_limit: int | None = None
@@ -72,20 +72,35 @@ async def run_task(
         workspace = Path(temp_dir).resolve()
         _write_seed_files(workspace, task.files)
         max_turns = run_options.max_turns if run_options.max_turns is not None else task.max_turns
+        compaction_enabled = (
+            run_options.compaction_enabled
+            if run_options.compaction_enabled is not None
+            else (task.compaction_enabled if task.compaction_enabled is not None else False)
+        )
+        context_limit = (
+            run_options.context_limit
+            if run_options.context_limit is not None
+            else task.context_limit
+        )
+        compact_threshold = (
+            run_options.compact_threshold
+            if run_options.compact_threshold is not None
+            else task.compact_threshold
+        )
         settings_kwargs: dict[str, Any] = {
             "api_key": "eval",
             "workspace": workspace,
             "max_turns": max_turns,
             "approval_mode": "auto",
-            "compaction_enabled": run_options.compaction_enabled,
+            "compaction_enabled": compaction_enabled,
             "parallel_tool_calls": run_options.parallel_tool_calls,
             "wrap_up_final_turn": run_options.wrap_up_final_turn,
             "audit_log": False,
         }
-        if run_options.context_limit is not None:
-            settings_kwargs["context_limit"] = run_options.context_limit
-        if run_options.compact_threshold is not None:
-            settings_kwargs["compact_threshold"] = run_options.compact_threshold
+        if context_limit is not None:
+            settings_kwargs["context_limit"] = context_limit
+        if compact_threshold is not None:
+            settings_kwargs["compact_threshold"] = compact_threshold
         settings = Settings(**settings_kwargs)
         session = await CodingSession.create(
             settings,
@@ -99,6 +114,7 @@ async def run_task(
         turns = 0
         usage = Usage()
         error: str | None = None
+        compactions = 0
         stream = session.prompt(task.prompt)
         try:
             async with asyncio.timeout(timeout):
@@ -111,6 +127,8 @@ async def run_task(
                         stop_reason = event.stop_reason
                     elif isinstance(event, AgentError):
                         error = event.message
+                    elif isinstance(event, CompactionFinished):
+                        compactions += 1
         except TimeoutError:
             error = f"timed out after {timeout} seconds"
         finally:
@@ -134,6 +152,7 @@ async def run_task(
             duration_seconds=duration,
             error=error,
             cost_usd=round(cost, 6) if cost is not None else None,
+            compactions=compactions,
         )
 
 
@@ -207,6 +226,7 @@ def results_to_json(results: Sequence[EvalResult]) -> str:
             },
             "duration_seconds": round(result.duration_seconds, 3),
             "cost_usd": result.cost_usd,
+            "compactions": result.compactions,
             "error": result.error,
             "checks": [
                 {"description": check.description, "passed": check.passed, "detail": check.detail}
@@ -243,6 +263,13 @@ def _parse_result(where: str, item: dict[str, Any]) -> EvalResult:
         isinstance(raw_cost, bool) or not isinstance(raw_cost, (int, float))
     ):
         raise ValueError(f"{where}: cost_usd must be a number or null")
+    raw_compactions = item.get("compactions", 0)
+    if (
+        isinstance(raw_compactions, bool)
+        or not isinstance(raw_compactions, int)
+        or raw_compactions < 0
+    ):
+        raise ValueError(f"{where}: compactions must be a non-negative integer")
     raw_usage = item.get("usage")
     if not isinstance(raw_usage, dict):
         raise ValueError(f"{where}: usage must be an object")
@@ -273,6 +300,7 @@ def _parse_result(where: str, item: dict[str, Any]) -> EvalResult:
         duration_seconds=_require_number(item, "duration_seconds", where),
         error=error,
         cost_usd=float(raw_cost) if raw_cost is not None else None,
+        compactions=raw_compactions,
     )
 
 

@@ -1,0 +1,50 @@
+[
+  {
+    "variant": "baseline",
+    "description": "shipped defaults (compaction on, parallel tools on)",
+    "task_count": 1,
+    "repeats": 3,
+    "runs": 3,
+    "passed": 2,
+    "pass_rate": 0.6667,
+    "repeat_pass_rates": [
+      1.0,
+      1.0,
+      0.0
+    ],
+    "pass_rate_std": 0.4714,
+    "mean_turns": 8.333,
+    "mean_tokens": 28307.0,
+    "mean_duration_seconds": 10.736,
+    "mean_compactions": 3.333,
+    "total_cost_usd": 0.025983,
+    "failures": [
+      {
+        "task_id": "long-session-compaction",
+        "repeat": 3,
+        "reason": "command succeeds: python verify.py: Traceback (most recent call last):\r\n  File \"C:\\Users\\李宝贵\\AppData\\Local\\Temp\\mini-eval-long-session-compaction-3bdj4czn\\verify.py\", line 23, in <module>\r\n    assert got == expected, f\"out_{i}.txt: expected {expected!r}, got {got!r}\"\r\n           ^^^^^^^^^^^^^^^\r\nAssertionError: out_2.txt: expected ['e2-08', 'e2-27', 'e2-46'], got ['entry id=e2-08 flag=yes payload=golf hotel india juliet alpha bravo charlie', 'entry id=e2-27 flag=yes payload=echo foxtrot golf hotel india juliet alpha', 'entry id=e2-46 flag=yes payload=charlie delta echo foxtrot golf hotel india']"
+      }
+    ]
+  },
+  {
+    "variant": "no-compaction",
+    "description": "compaction disabled",
+    "task_count": 1,
+    "repeats": 3,
+    "runs": 3,
+    "passed": 3,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 18.667,
+    "mean_tokens": 157459.33,
+    "mean_duration_seconds": 14.853,
+    "mean_compactions": 0.0,
+    "total_cost_usd": 0.131352,
+    "failures": []
+  }
+]

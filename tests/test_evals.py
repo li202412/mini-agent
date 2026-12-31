@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import re
 import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -19,6 +20,7 @@ from mini_coding.cli import main
 from mini_coding.evals import (
     CheckResult,
     CommandSucceeds,
+    EvalOptions,
     EvalResult,
     EvalTask,
     FileContains,
@@ -1060,3 +1062,139 @@ def test_cli_sessions_subcommand(
 
     assert main(["sessions"]) == 0
     assert saved.name in capsys.readouterr().out.replace("\n", "")
+
+
+def test_load_task_supports_session_settings(tmp_path: Path) -> None:
+    path = tmp_path / "t.toml"
+    path.write_text(
+        "[task]\n"
+        'id = "t"\n'
+        'prompt = "go"\n'
+        "compaction_enabled = true\n"
+        "context_limit = 4000\n"
+        "compact_threshold = 0.5\n"
+        "\n"
+        "[[checks]]\n"
+        'type = "file_exists"\n'
+        'path = "x"\n',
+        encoding="utf-8",
+    )
+
+    task = load_task_file(path)
+
+    assert task.compaction_enabled is True
+    assert task.context_limit == 4000
+    assert task.compact_threshold == 0.5
+
+
+@pytest.mark.parametrize(
+    ("line", "message"),
+    [
+        ('compaction_enabled = "yes"', "compaction_enabled must be true or false"),
+        ("context_limit = 0", "context_limit must be a positive integer"),
+        ("context_limit = true", "context_limit must be a positive integer"),
+        ("compact_threshold = 0", "compact_threshold must be in (0, 1]"),
+        ("compact_threshold = 1.5", "compact_threshold must be in (0, 1]"),
+    ],
+)
+def test_load_task_rejects_bad_session_settings(tmp_path: Path, line: str, message: str) -> None:
+    path = tmp_path / "t.toml"
+    path.write_text(
+        f'[task]\nid = "t"\nprompt = "go"\n{line}\n\n[[checks]]\n'
+        'type = "file_exists"\npath = "x"\n',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match=re.escape(message)):
+        load_task_file(path)
+
+
+def test_results_json_roundtrip_keeps_compactions(tmp_path: Path) -> None:
+    result = EvalResult(
+        task_id="t",
+        passed=True,
+        checks=(),
+        stop_reason="completed",
+        turns=3,
+        usage=Usage(input_tokens=10, output_tokens=5),
+        duration_seconds=1.0,
+        compactions=2,
+    )
+    payload = json.loads(results_to_json([result]))
+    assert payload[0]["compactions"] == 2
+
+    path = tmp_path / "results.json"
+    path.write_text(results_to_json([result]), encoding="utf-8")
+    assert load_results(path)[0].compactions == 2
+
+    legacy = json.loads(results_to_json([result]))
+    del legacy[0]["compactions"]
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    assert load_results(path)[0].compactions == 0
+
+    legacy[0]["compactions"] = -1
+    path.write_text(json.dumps(legacy), encoding="utf-8")
+    with pytest.raises(ValueError, match="compactions must be a non-negative integer"):
+        load_results(path)
+
+
+async def test_task_session_settings_drive_compaction_and_options_override() -> None:
+    task = EvalTask(
+        id="t",
+        prompt="read big.txt",
+        files={"big.txt": "x" * 4000},
+        compaction_enabled=True,
+        context_limit=1000,
+        max_turns=4,
+    )
+
+    class SummaryProvider(FakeProvider):
+        def __init__(self) -> None:
+            super().__init__(
+                script=[
+                    [_tool_call("c1", "read", {"path": "big.txt"}), ProviderDone()],
+                    [TextDelta("done"), ProviderDone()],
+                ]
+            )
+            self.summary_calls = 0
+
+        async def stream(
+            self,
+            messages: list[Message],
+            *,
+            system_prompt: str,
+            tools: list[dict[str, Any]],
+            cancel: CancelToken,
+            cache_key: str | None = None,
+        ) -> AsyncIterator[ProviderEvent]:
+            if system_prompt.startswith("You summarize a coding-agent conversation"):
+                self.summary_calls += 1
+                yield TextDelta("summary")
+                yield ProviderDone()
+                return
+            async for event in super().stream(
+                messages,
+                system_prompt=system_prompt,
+                tools=tools,
+                cancel=cancel,
+                cache_key=cache_key,
+            ):
+                yield event
+
+    provider = SummaryProvider()
+    result = await run_task(task, provider, timeout=30)
+
+    assert result.passed, result.checks
+    assert result.compactions >= 1
+    assert provider.summary_calls >= 1
+
+    disabled_provider = SummaryProvider()
+    disabled = await run_task(
+        task,
+        disabled_provider,
+        timeout=30,
+        options=EvalOptions(compaction_enabled=False),
+    )
+    assert disabled.passed, disabled.checks
+    assert disabled.compactions == 0
+    assert disabled_provider.summary_calls == 0

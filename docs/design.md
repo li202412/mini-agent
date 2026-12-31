@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.9.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.10.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 核心决策速查（讲解顺序）
 
@@ -14,6 +14,7 @@
 | 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
 | 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`docs/ablation-parallel-deepseek.json`、`tests/test_ablation.py` |
 | 11 | 最后一轮收尾 | 最后一轮隐藏工具+收尾提示，把「改对了但收不了尾」变成正常完成；预算压力下 6/16 vs 4/16 | 关键取舍 27 | `docs/specs/0001-final-turn-wrap-up.md`、`docs/ablation-wrapup-stress-deepseek.json`、`tests/test_loop.py` |
+| 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 17 个任务中的长会话压缩任务；默认阈值下 3.3 次压缩/run，tokens 1/5.6、成本 1/5.1 | 关键取舍 28 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -283,6 +284,14 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
   - 结论：机制只在预算真正触底时生效，默认开启、长预算无副作用
 - **局限**：最后一轮禁工具意味着还差最后一次修改的任务无法在最后轮完成（旧行为同样 `max_turns` 失败，但至少现在能保留已完成修改并总结）；效果依赖任务确实会触底，正常预算下需要靠压力实验或长会话任务才能观测
 
+### 28. 长会话 mid-loop 压缩可测化（0.10.x）
+
+- **任务级会话设置**：`EvalTask` 新增 `compaction_enabled` / `context_limit` / `compact_threshold`（TOML `[task]` 可选字段），`run_task` 解析优先级为 `EvalOptions`（变体显式覆盖）> 任务设置 > 默认（`compaction_enabled=False`、`compact_threshold=0.8`）；`EvalOptions.compaction_enabled` 改为 `bool | None`（`None` 表示未指定）。这样任务可以在**不改默认阈值**的前提下用小窗口在真实模型上触发 mid-loop 压缩
+- **压缩可观测**：`EvalResult.compactions` 统计 `CompactionFinished` 事件数，写入 results JSON 并向后兼容旧基线（缺省 0）；消融汇总新增 `mean_compactions` 并在表格/JSON 展示
+- **新任务 `long-session-compaction`**：8 个约 5KB 的日志 part 文件，要求按顺序逐 part `read` 并把 `flag=yes` 的 id 写入 `out_N.txt`；进度落在文件上（压缩后可从工作区恢复），检查脚本逐文件比对。任务设置 `context_limit=4000`、`compaction_enabled=true`、`max_turns=24`
+- **实测（deepseek-chat，各 3 次重复，`docs/ablation-long-session-deepseek.json`）**：`baseline` 2/3、平均 3.3 次压缩、28,307 tokens、10.7s、$0.0260；`no-compaction` 3/3、0 次压缩、157,459 tokens、14.9s、$0.1314 → tokens 约 1/5.6、成本约 1/5.1
+- **暴露的真实问题**：baseline 一次把整行日志而非 id 写入 `out_2.txt`；17 任务全量单次 16/17，`long-session-compaction` 发生 1 次压缩后 6 轮提前收尾（`out_3.txt` 缺失）。根因是 `compact_history` 用摘要替换了包含原始用户请求的旧消息，摘要提示未强制保留精确任务约束 → 记录为下一步（保留当前用户请求关键约束 / 改进摘要提示，再用更长任务复测），不通过放宽检查来掩盖
+
 ## 错误处理约定
 
 - 工具业务错误（文件不存在、替换不唯一、命令非零退出、超时、MCP 错误）作为 `AgentToolResult(is_error=True)` 回传给模型
@@ -296,7 +305,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
 - 会话加密、全文搜索与导出尚未提供；计时是请求墙钟时间（TTFT 为流内首个输出到达），不含前端渲染耗时
-- mid-loop 压缩已通过内核 `before_turn` 钩子支持，但 200-token 极端窗口实测会把通过率从 97.9% 拉到 68.8%、tokens +44%、耗时 +183%，因此默认阈值保持不变；并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通 16 任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
+- mid-loop 压缩已通过内核 `before_turn` 钩子支持；长会话任务（`context_limit=4000`，默认阈值 0.8）实测每次运行触发约 3.3 次压缩，tokens/成本降到约 1/5.6 和 1/5.1，但当前摘要可能丢失任务细节，长会话任务通过率 2/3，全量单次也出现过压缩后提前收尾（`out_3.txt` 缺失）→ 下一步在摘要/压缩历史中保留当前用户请求的关键约束。并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
 - 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
 - token 估算按字符近似（有 Provider usage 锚点时只用于增量），不引入精确 tokenizer；成本按 `[pricing]` 参考单价估算而非账单级精确值
