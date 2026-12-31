@@ -45,6 +45,7 @@ class Settings:
     retry_max_attempts: int = DEFAULT_RETRY_MAX_ATTEMPTS
     agents_md_enabled: bool = True
     approval_mode: ApprovalMode = "ask"
+    parallel_tool_calls: bool = True
 
     def __post_init__(self) -> None:
         if self.max_turns < 1:
@@ -94,6 +95,7 @@ def load_settings(
     retry_max_attempts: int | None = None,
     agents_md_enabled: bool = True,
     approval_mode: str | None = None,
+    parallel_tool_calls: bool | None = None,
     env: Mapping[str, str] | None = None,
 ) -> Settings:
     """Build settings from explicit values, falling back to environment variables."""
@@ -109,6 +111,10 @@ def load_settings(
                 resolved_limit = int(raw_limit)
             except ValueError as exc:
                 raise ConfigError(f"invalid MINI_CONTEXT_LIMIT: {raw_limit!r}") from exc
+    resolved_parallel = parallel_tool_calls
+    if resolved_parallel is None:
+        env_parallel = _env_parallel_tools(environment)
+        resolved_parallel = env_parallel if env_parallel is not None else True
     return Settings(
         api_key=resolved_key,
         base_url=resolved_base,
@@ -124,4 +130,17 @@ def load_settings(
         approval_mode=cast(
             ApprovalMode, approval_mode or environment.get("MINI_APPROVAL") or "ask"
         ),
+        parallel_tool_calls=resolved_parallel,
     )
+
+
+def _env_parallel_tools(environment: Mapping[str, str]) -> bool | None:
+    raw = environment.get("MINI_PARALLEL_TOOLS")
+    if not raw:
+        return None
+    lowered = raw.strip().lower()
+    if lowered in {"0", "false", "off", "no"}:
+        return False
+    if lowered in {"1", "true", "on", "yes"}:
+        return True
+    raise ConfigError(f"invalid MINI_PARALLEL_TOOLS: {raw!r}")

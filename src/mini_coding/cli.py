@@ -67,6 +67,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="do not load AGENTS.md into the system prompt",
     )
+    parser.add_argument(
+        "--no-parallel-tools",
+        action="store_true",
+        help="run tool calls one at a time instead of concurrently",
+    )
     approval = parser.add_mutually_exclusive_group()
     approval.add_argument(
         "--yolo",
@@ -187,6 +192,7 @@ async def _amain(
             retry_max_attempts=1 if args.no_retry else None,
             agents_md_enabled=not args.no_agents_md,
             approval_mode=approval_mode,
+            parallel_tool_calls=False if args.no_parallel_tools else None,
         )
         factory = provider_factory or _default_provider
         provider = factory(settings)

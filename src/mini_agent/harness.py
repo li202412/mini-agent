@@ -30,6 +30,7 @@ class AgentHarnessConfig:
     max_turns: int = 12
     on_message: Callable[[Message], None] | None = None
     before_tool_call: BeforeToolCall | None = None
+    parallel_tool_calls: bool = True
 
 
 class AgentHarness:
@@ -115,6 +116,7 @@ class AgentHarness:
                 get_follow_up_messages=self._drain_follow_up,
                 on_message=self.config.on_message,
                 before_tool_call=self.config.before_tool_call,
+                parallel_tool_calls=self.config.parallel_tool_calls,
             ):
                 for listener in list(self._listeners):
                     listener(event)

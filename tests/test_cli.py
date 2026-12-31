@@ -273,6 +273,45 @@ def test_prompt_template_command_sends_expanded_prompt(
     )
 
 
+def test_no_parallel_tools_flag_disables_parallelism(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    captured: list[Any] = []
+
+    def factory(settings: Any) -> FakeProvider:
+        captured.append(settings)
+        return FakeProvider(script=[[TextDelta("ok"), ProviderDone()]])
+
+    code = main(
+        ["--no-session", "--no-parallel-tools", "--cwd", str(tmp_path), "hi"],
+        provider_factory=factory,
+    )
+    capsys.readouterr()
+
+    assert code == 0
+    assert captured[0].parallel_tool_calls is False
+
+
+def test_parallel_tools_enabled_by_default(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.delenv("MINI_PARALLEL_TOOLS", raising=False)
+    captured: list[Any] = []
+
+    def factory(settings: Any) -> FakeProvider:
+        captured.append(settings)
+        return FakeProvider(script=[[TextDelta("ok"), ProviderDone()]])
+
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path), "hi"],
+        provider_factory=factory,
+    )
+    capsys.readouterr()
+
+    assert code == 0
+    assert captured[0].parallel_tool_calls is True
+
+
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])

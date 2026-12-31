@@ -12,7 +12,7 @@ from mini_agent.events import (
     ToolFinished,
     ToolStarted,
 )
-from mini_agent.loop import run_agent_loop
+from mini_agent.loop import BeforeToolCall, run_agent_loop
 from mini_agent.messages import (
     AssistantMessage,
     Message,
@@ -50,6 +50,8 @@ async def _collect(
     tools: ToolRegistry | None = None,
     cancel: CancelToken | None = None,
     on_message: Callable[[Message], None] | None = None,
+    before_tool_call: BeforeToolCall | None = None,
+    parallel_tool_calls: bool = True,
 ) -> list[AgentEvent]:
     return [
         event
@@ -62,6 +64,8 @@ async def _collect(
             max_turns=settings.max_turns,
             cancel=cancel or CancelToken(),
             on_message=on_message,
+            before_tool_call=before_tool_call,
+            parallel_tool_calls=parallel_tool_calls,
         )
     ]
 
@@ -282,6 +286,230 @@ async def test_tool_emitted_events_are_forwarded(tmp_path: Path) -> None:
 
     kinds = [type(event) for event in events]
     assert kinds.index(ToolStarted) < kinds.index(SubagentStarted) < kinds.index(ToolFinished)
+
+
+async def test_parallel_tool_calls_run_concurrently_with_ordered_results(
+    tmp_path: Path,
+) -> None:
+    event_a = asyncio.Event()
+    event_b = asyncio.Event()
+
+    class RendezvousTool:
+        description = "wait for the sibling tool to start"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        def __init__(self, name: str, own: asyncio.Event, other: asyncio.Event) -> None:
+            self.name = name
+            self.own = own
+            self.other = other
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            self.own.set()
+            await asyncio.wait_for(self.other.wait(), timeout=2.0)
+            return AgentToolResult("done")
+
+    provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "first", {}),
+                _tool_call("c2", "second", {}),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("ok"), ProviderDone()],
+        ]
+    )
+    tools = ToolRegistry(
+        [
+            RendezvousTool("first", event_a, event_b),
+            RendezvousTool("second", event_b, event_a),
+        ]
+    )
+    history: list[Message] = [UserMessage(content="go")]
+    events = await _collect(provider, history, _settings(tmp_path), tools=tools)
+
+    results = [message for message in history if isinstance(message, ToolResultMessage)]
+    assert [result.tool_call_id for result in results] == ["c1", "c2"]
+    assert all(not result.is_error for result in results)
+    finished = [event for event in events if isinstance(event, ToolFinished)]
+    assert [event.call.id for event in finished] == ["c1", "c2"]
+    started = [event for event in events if isinstance(event, ToolStarted)]
+    assert [event.call.id for event in started] == ["c1", "c2"]
+
+
+async def test_parallel_tool_calls_forward_emitted_events(tmp_path: Path) -> None:
+    class EmittingTool:
+        name = "emit"
+        description = "emit an event"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            if ctx.emit is not None:
+                ctx.emit(SubagentStarted(agent="explore", task="hi"))
+            return AgentToolResult("done")
+
+    provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "emit", {}),
+                _tool_call("c2", "write", {"path": "n.txt", "content": "x"}),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("ok"), ProviderDone()],
+        ]
+    )
+    history: list[Message] = [UserMessage(content="go")]
+    tools = ToolRegistry([EmittingTool()])
+    write_tool = create_coding_tools().get("write")
+    assert write_tool is not None
+    tools.register(write_tool)
+    events = await _collect(provider, history, _settings(tmp_path), tools=tools)
+
+    kinds = [type(event) for event in events]
+    assert kinds.index(ToolStarted) < kinds.index(SubagentStarted) < kinds.index(ToolFinished)
+    assert (tmp_path / "n.txt").read_text(encoding="utf-8") == "x"
+
+
+async def test_approval_hooks_run_in_call_order_before_tools_start(tmp_path: Path) -> None:
+    timeline: list[str] = []
+
+    class RecordingTool:
+        name = "rec"
+        description = "record start"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            timeline.append(f"start:{arguments['tag']}")
+            return AgentToolResult("ok")
+
+    async def approve(call: ToolCall) -> str | None:
+        timeline.append(f"approve:{call.id}")
+        await asyncio.sleep(0)
+        return None
+
+    provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "rec", {"tag": "one"}),
+                _tool_call("c2", "rec", {"tag": "two"}),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("ok"), ProviderDone()],
+        ]
+    )
+    history: list[Message] = [UserMessage(content="go")]
+    await _collect(
+        provider,
+        history,
+        _settings(tmp_path),
+        tools=ToolRegistry([RecordingTool()]),
+        before_tool_call=approve,
+    )
+
+    assert timeline[:2] == ["approve:c1", "approve:c2"]
+    assert set(timeline[2:]) == {"start:one", "start:two"}
+
+
+async def test_parallel_tool_calls_can_be_disabled(tmp_path: Path) -> None:
+    timeline: list[str] = []
+
+    class RecordingTool:
+        name = "rec"
+        description = "record start and end"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            timeline.append(f"start:{arguments['tag']}")
+            await asyncio.sleep(0)
+            timeline.append(f"end:{arguments['tag']}")
+            return AgentToolResult("ok")
+
+    provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "rec", {"tag": "a"}),
+                _tool_call("c2", "rec", {"tag": "b"}),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("ok"), ProviderDone()],
+        ]
+    )
+    history: list[Message] = [UserMessage(content="go")]
+    await _collect(
+        provider,
+        history,
+        _settings(tmp_path),
+        tools=ToolRegistry([RecordingTool()]),
+        parallel_tool_calls=False,
+    )
+
+    assert timeline == ["start:a", "end:a", "start:b", "end:b"]
+
+
+async def test_cancelling_first_parallel_tool_skips_remaining_calls(tmp_path: Path) -> None:
+    class SlowTool:
+        name = "slow"
+        description = "sleep until cancelled"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            await asyncio.Event().wait()
+            return AgentToolResult("never")
+
+    provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "slow", {}),
+                _tool_call("c2", "slow", {}),
+                ProviderDone("tool_calls"),
+            ]
+        ]
+    )
+    cancel = CancelToken()
+    history: list[Message] = [UserMessage(content="go")]
+    events: list[AgentEvent] = []
+    async for event in run_agent_loop(
+        provider=provider,
+        messages=history,
+        system_prompt="",
+        tools=ToolRegistry([SlowTool()]),
+        workspace=tmp_path,
+        max_turns=3,
+        cancel=cancel,
+    ):
+        events.append(event)
+        if isinstance(event, ToolStarted):
+            cancel.cancel()
+
+    results = [message for message in history if isinstance(message, ToolResultMessage)]
+    assert [result.tool_call_id for result in results] == ["c1", "c2"]
+    assert results[0].content == "Cancelled by user."
+    assert results[1].content == "Cancelled before execution."
+    assert all(result.is_error for result in results)
+    assert isinstance(events[-1], AgentFinished)
+    assert events[-1].stop_reason == "cancelled"
+    assert repair_tool_history(history) == history
+
+
+async def test_unknown_tool_mixed_with_valid_call_keeps_order(tmp_path: Path) -> None:
+    provider = FakeProvider(
+        script=[
+            [
+                _tool_call("c1", "missing", {}),
+                _tool_call("c2", "write", {"path": "ok.txt", "content": "yes"}),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("ok"), ProviderDone()],
+        ]
+    )
+    history: list[Message] = [UserMessage(content="go")]
+    await _collect(provider, history, _settings(tmp_path))
+
+    results = [message for message in history if isinstance(message, ToolResultMessage)]
+    assert [result.tool_call_id for result in results] == ["c1", "c2"]
+    assert results[0].is_error
+    assert results[0].content == "Unknown tool: missing"
+    assert not results[1].is_error
+    assert (tmp_path / "ok.txt").read_text(encoding="utf-8") == "yes"
 
 
 def test_repair_tool_history_inserts_missing_results_and_drops_orphans() -> None:

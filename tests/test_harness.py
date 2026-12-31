@@ -141,6 +141,45 @@ async def test_follow_up_message_continues_after_completion(tmp_path: Path) -> N
     assert len(provider.requests) == 2
 
 
+async def test_harness_parallel_tool_calls_setting_is_forwarded(tmp_path: Path) -> None:
+    timeline: list[str] = []
+
+    class RecordingTool:
+        name = "rec"
+        description = "record start and end"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            timeline.append(f"start:{arguments['tag']}")
+            await asyncio.sleep(0)
+            timeline.append(f"end:{arguments['tag']}")
+            return AgentToolResult("ok")
+
+    provider = FakeProvider(
+        script=[
+            [
+                ToolCallReady(ToolCall(id="c1", name="rec", arguments={"tag": "a"})),
+                ToolCallReady(ToolCall(id="c2", name="rec", arguments={"tag": "b"})),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("ok"), ProviderDone()],
+        ]
+    )
+    harness = AgentHarness(
+        AgentHarnessConfig(
+            provider=provider,
+            system_prompt="system",
+            tools=ToolRegistry([RecordingTool()]),
+            workspace=tmp_path,
+            parallel_tool_calls=False,
+        )
+    )
+
+    _ = [event async for event in harness.prompt("go")]
+
+    assert timeline == ["start:a", "end:a", "start:b", "end:b"]
+
+
 async def test_cancel_during_tool_marks_history_valid(tmp_path: Path) -> None:
     class SlowTool:
         name = "slow"

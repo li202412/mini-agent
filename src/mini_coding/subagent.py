@@ -142,6 +142,7 @@ class SubagentTool:
                 max_turns=SUBAGENT_MAX_TURNS,
                 on_message=storage.append_message,
                 before_tool_call=self.before_tool_call,
+                parallel_tool_calls=self.settings.parallel_tool_calls,
             )
         )
 

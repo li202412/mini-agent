@@ -156,6 +156,7 @@ class CodingSession:
                 max_turns=settings.max_turns,
                 on_message=storage.append_message if storage is not None else None,
                 before_tool_call=before_tool_call,
+                parallel_tool_calls=settings.parallel_tool_calls,
             ),
             messages=history,
         )
