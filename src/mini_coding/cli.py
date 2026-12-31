@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import json
+import os
 import sys
 import threading
 from collections.abc import Callable
@@ -34,9 +36,12 @@ from mini_coding.evals import (
     run_eval,
 )
 from mini_coding.history import ReplHistory
+from mini_coding.mcp import discover_mcp_servers
 from mini_coding.paths import (
     atomic_write_text,
+    audit_log_path,
     latest_session_path,
+    mini_home,
     new_session_path,
     prune_sessions,
     session_paths,
@@ -55,12 +60,18 @@ def build_parser() -> argparse.ArgumentParser:
         prog="mini",
         description="A tiny coding agent written from scratch in Python.",
         epilog=(
-            "Subcommands: 'mini eval' runs built-in evals; 'mini sessions' lists saved sessions."
+            "Subcommands: 'mini eval' runs built-in evals; 'mini sessions' lists saved sessions; "
+            "'mini doctor' checks the local environment."
         ),
     )
     parser.add_argument("prompt", nargs="*", help="prompt text; omit to start interactive chat")
     parser.add_argument("-m", "--model", help="model name (default: MINI_MODEL or gpt-4o-mini)")
     parser.add_argument("--base-url", help="OpenAI-compatible API base URL")
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="path to config.toml (default: $MINI_HOME/config.toml)",
+    )
     parser.add_argument("--cwd", type=Path, help="workspace directory for tools")
     parser.add_argument("--session", type=Path, help="session JSONL file to use or create")
     parser.add_argument(
@@ -357,6 +368,7 @@ async def _amain(
             agents_md_enabled=False if args.no_agents_md else None,
             approval_mode=approval_mode,
             parallel_tool_calls=False if args.no_parallel_tools else None,
+            config_path=args.config,
         )
         factory = provider_factory or _default_provider
         provider = factory(settings)
@@ -413,6 +425,11 @@ def build_eval_parser() -> argparse.ArgumentParser:
         type=Path,
         help="compare current results against a saved baseline JSON file",
     )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="path to config.toml (default: $MINI_HOME/config.toml)",
+    )
     return parser
 
 
@@ -431,7 +448,7 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
         console.print("[red]error:[/] no eval tasks matched")
         return 2
     try:
-        settings = load_settings()
+        settings = load_settings(config_path=args.config)
         provider = (provider_factory or _default_provider)(settings)
     except ConfigError as exc:
         console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
@@ -498,6 +515,101 @@ def _sessions_main(argv: list[str]) -> int:
     return 0
 
 
+def build_doctor_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="mini doctor",
+        description="Check the local environment and configuration for mini-agent.",
+    )
+    parser.add_argument(
+        "--config",
+        type=Path,
+        help="path to config.toml (default: $MINI_HOME/config.toml)",
+    )
+    parser.add_argument("--cwd", type=Path, help="workspace directory to check")
+    parser.add_argument("--json", action="store_true", help="print results as JSON")
+    return parser
+
+
+def _doctor_main(argv: list[str]) -> int:
+    args = build_doctor_parser().parse_args(argv)
+    workspace = (args.cwd or Path.cwd()).expanduser().resolve()
+    checks: list[dict[str, str]] = []
+
+    def add(name: str, status: str, detail: str) -> None:
+        checks.append({"name": name, "status": status, "detail": detail})
+
+    version = ".".join(str(part) for part in sys.version_info[:3])
+    if sys.version_info >= (3, 12):  # noqa: UP036 - doctor reports the interpreter it runs on
+        add("python", "ok", f"{version} at {sys.executable}")
+    else:
+        add("python", "fail", f"python {version} is too old; need >= 3.12")
+
+    settings: Settings | None = None
+    try:
+        settings = load_settings(workspace=workspace, config_path=args.config)
+    except ConfigError as exc:
+        add("config", "fail", redact_secrets(str(exc)))
+    else:
+        add("config", "ok", f"workspace={settings.workspace} model={settings.model}")
+
+    if settings is None:
+        add("api_key", "warn", "configuration could not be loaded")
+    elif settings.api_key:
+        add("api_key", "ok", "API key is set")
+    elif settings.base_url != DEFAULT_BASE_URL.rstrip("/"):
+        add("api_key", "ok", "using a custom base URL without an API key")
+    else:
+        add("api_key", "warn", "missing API key: set OPENAI_API_KEY or MINI_API_KEY")
+
+    if not workspace.exists():
+        add("workspace", "fail", f"directory does not exist: {workspace}")
+    elif not workspace.is_dir():
+        add("workspace", "fail", f"not a directory: {workspace}")
+    elif not os.access(workspace, os.W_OK):
+        add("workspace", "fail", f"directory is not writable: {workspace}")
+    else:
+        add("workspace", "ok", str(workspace))
+
+    if has_project_resources(workspace) and not TrustStore().is_trusted(workspace):
+        add("trust", "warn", "project resources found but workspace is not trusted")
+    else:
+        add("trust", "ok", "no trust confirmation needed")
+
+    home = mini_home()
+    state_detail = (
+        f"home={home} sessions={len(session_paths())} "
+        f"audit={'present' if audit_log_path().exists() else 'absent'}"
+    )
+    if home.exists() or os.access(home.parent, os.W_OK):
+        add("state", "ok", state_detail)
+    else:
+        add("state", "warn", f"state directory is not writable: {state_detail}")
+
+    try:
+        servers = discover_mcp_servers(workspace, config_path=args.config)
+    except ConfigError as exc:
+        add("mcp", "fail", redact_secrets(str(exc)))
+    else:
+        names = ", ".join(servers)
+        detail = f"{len(servers)} server(s) configured" + (f": {names}" if names else "")
+        add("mcp", "ok", detail)
+
+    ok = all(check["status"] != "fail" for check in checks)
+    if args.json:
+        print(json.dumps({"ok": ok, "checks": checks}, ensure_ascii=False))
+    else:
+        console = Console()
+        styles = {"ok": "green", "warn": "yellow", "fail": "red"}
+        for check in checks:
+            style = styles[check["status"]]
+            console.print(f"[{style}]{check['status']}[/] {check['name']}: {check['detail']}")
+        if ok:
+            console.print("[green]all checks passed[/]")
+        else:
+            console.print("[red]doctor found problems[/]")
+    return 0 if ok else 1
+
+
 def main(
     argv: list[str] | None = None,
     *,
@@ -509,6 +621,8 @@ def main(
             return asyncio.run(_eval_main(args[1:], provider_factory=provider_factory))
         if args and args[0] == "sessions":
             return _sessions_main(args[1:])
+        if args and args[0] == "doctor":
+            return _doctor_main(args[1:])
         return asyncio.run(_amain(args, provider_factory=provider_factory))
     except KeyboardInterrupt:
         return 130

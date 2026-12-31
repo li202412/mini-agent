@@ -1,6 +1,7 @@
 import asyncio
 import io
 import json
+import sys
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from mini_agent.cancel import CancelToken
 from mini_agent.messages import Message, ToolCall, UserMessage
 from mini_agent.provider_events import ProviderDone, ProviderEvent, TextDelta, ToolCallReady
 from mini_agent.usage import Usage
+from mini_ai.errors import ProviderError
 from mini_ai.fake import FakeProvider
 from mini_coding.cli import main
 from mini_coding.evals import (
@@ -137,6 +139,63 @@ def test_loader_rejects_empty_checks(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="must not be empty"):
         load_task_file(task_file)
+
+
+@pytest.mark.parametrize(
+    ("content", "message"),
+    [
+        ("model = [unterminated\n", "failed to load eval task"),
+        ('[files]\n"a.txt" = "x"\n', r"missing \[task\] table"),
+        (
+            '[task]\nprompt = "do it"\n[[checks]]\ntype = "file_exists"\npath = "a"\n',
+            r"\[task\]\.id",
+        ),
+        (
+            '[task]\nid = "x"\n[[checks]]\ntype = "file_exists"\npath = "a"\n',
+            r"\[task\]\.prompt",
+        ),
+        (
+            '[task]\nid = "x"\nprompt = "do"\nmax_turns = 0\n'
+            '[[checks]]\ntype = "file_exists"\npath = "a"\n',
+            "max_turns must be a positive integer",
+        ),
+        (
+            'files = "nope"\n[task]\nid = "x"\nprompt = "do"\n'
+            '[[checks]]\ntype = "file_exists"\npath = "a"\n',
+            r"\[files\] must be a table",
+        ),
+        (
+            '[files]\n"a.txt" = 1\n[task]\nid = "x"\nprompt = "do"\n'
+            '[[checks]]\ntype = "file_exists"\npath = "a"\n',
+            r"\[files\]\.a\.txt must be a string",
+        ),
+        ('checks = "nope"\n[task]\nid = "x"\nprompt = "do"\n', r"\[\[checks\]\] must be an array"),
+        (
+            'checks = ["nope"]\n[task]\nid = "x"\nprompt = "do"\n',
+            "each check must be a table",
+        ),
+        (
+            '[task]\nid = "x"\nprompt = "do"\n[[checks]]\ntype = "file_contains"\npath = "a.txt"\n',
+            "requires a non-empty string 'text'",
+        ),
+        (
+            '[task]\nid = "x"\nprompt = "do"\n[[checks]]\ntype = "command_succeeds"\n'
+            'command = "echo hi"\ntimeout_seconds = 0\n',
+            "timeout_seconds must be positive",
+        ),
+    ],
+)
+def test_loader_rejects_malformed_tasks(tmp_path: Path, content: str, message: str) -> None:
+    task_file = tmp_path / "bad.toml"
+    task_file.write_text(content, encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        load_task_file(task_file)
+
+
+def test_loader_reports_unreadable_task_file(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="failed to load eval task"):
+        load_task_file(tmp_path / "missing.toml")
 
 
 def test_loader_rejects_duplicate_task_ids(tmp_path: Path) -> None:
@@ -306,6 +365,86 @@ async def test_run_task_timeout_reports_error() -> None:
     assert "timed out" in result.error
 
 
+async def test_run_task_records_provider_error() -> None:
+    class FailingProvider:
+        async def stream(
+            self,
+            messages: list[Message],
+            *,
+            system_prompt: str,
+            tools: list[dict[str, Any]],
+            cancel: CancelToken,
+        ) -> AsyncIterator[ProviderEvent]:
+            raise ProviderError("provider down")
+            yield ProviderDone()
+
+    task = EvalTask(id="err", prompt="hi", checks=(FileExists("x.txt"),))
+
+    result = await run_task(task, FailingProvider())
+
+    assert not result.passed
+    assert result.stop_reason == "error"
+    assert result.error == "provider down"
+
+
+async def test_run_task_text_checks_report_failures() -> None:
+    task = EvalTask(
+        id="text-checks",
+        prompt="say done",
+        files={"note.txt": "hello"},
+        checks=(
+            FileContains("note.txt", "absent"),
+            FileNotContains("note.txt", "hello"),
+            FileContains("missing.txt", "x"),
+        ),
+    )
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    result = await run_task(task, provider)
+
+    assert not result.passed
+    details = [check.detail for check in result.checks]
+    assert "missing text" in details[0]
+    assert "unexpected text" in details[1]
+    assert "missing.txt" in details[2]
+
+
+async def test_run_task_command_check_timeout_and_exit_code() -> None:
+    task = EvalTask(
+        id="cmd-bad",
+        prompt="say done",
+        checks=(
+            CommandSucceeds('python -c "import sys; sys.exit(2)"'),
+            CommandSucceeds(
+                'python -c "import time; time.sleep(5)"',
+                timeout_seconds=1,
+            ),
+        ),
+    )
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    result = await run_task(task, provider)
+
+    assert not result.passed
+    assert result.checks[0].detail == "exit code 2"
+    assert "timed out after 1s" in result.checks[1].detail
+
+
+def test_resolve_python_command_variants() -> None:
+    from mini_coding.evals import runner as runner_module
+
+    assert runner_module._resolve_python_command("python") == f'"{sys.executable}"'
+    assert runner_module._resolve_python_command("python -V") == f'"{sys.executable}" -V'
+    assert runner_module._resolve_python_command("echo hi") == "echo hi"
+
+
+async def test_run_task_rejects_seed_file_escaping_workspace() -> None:
+    task = EvalTask(id="escape", prompt="hi", files={"../escape.txt": "nope"})
+
+    with pytest.raises(ValueError, match="escapes workspace"):
+        await run_task(task, FakeProvider())
+
+
 async def test_run_eval_report_and_json() -> None:
     tasks = [
         EvalTask(
@@ -461,6 +600,53 @@ def test_cli_eval_reports_missing_tasks_dir(
     assert "not found" in capsys.readouterr().out
 
 
+def test_cli_eval_config_flag_loads_settings(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks_dir = _write_task_dir(tmp_path)
+    config = tmp_path / "custom.toml"
+    config.write_text('api_key = "test-key"\nmodel = "from-config"\n', encoding="utf-8")
+    captured: list[Any] = []
+
+    def factory(settings: Any) -> FakeProvider:
+        captured.append(settings)
+        return FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    code = main(
+        [
+            "eval",
+            "--tasks",
+            str(tasks_dir),
+            "--filter",
+            "pass",
+            "--config",
+            str(config),
+            "--json",
+        ],
+        provider_factory=factory,
+    )
+    capsys.readouterr()
+
+    assert code == 0
+    assert captured[0].model == "from-config"
+
+
+def test_cli_eval_config_flag_invalid_toml(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    tasks_dir = _write_task_dir(tmp_path)
+    config = tmp_path / "broken.toml"
+    config.write_text("model = [bad\n", encoding="utf-8")
+
+    code = main(
+        ["eval", "--tasks", str(tasks_dir), "--filter", "pass", "--config", str(config)],
+        provider_factory=_factory(FakeProvider()),
+    )
+
+    assert code == 2
+    assert "error:" in capsys.readouterr().out
+
+
 def _eval_result(
     task_id: str,
     *,
@@ -523,6 +709,28 @@ def test_load_results_rejects_bad_input(tmp_path: Path, content: str) -> None:
 def test_load_results_rejects_missing_file(tmp_path: Path) -> None:
     with pytest.raises(ValueError):
         load_results(tmp_path / "missing.json")
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (lambda item: item.update(error=123), "error must be a string or null"),
+        (lambda item: item.update(checks="nope"), "checks must be an array"),
+        (lambda item: item["checks"].append("nope"), "each check must be an object"),
+        (lambda item: item.update(task_id=1), "task_id must be a string"),
+        (lambda item: item.update(passed="yes"), "passed must be a boolean"),
+        (lambda item: item.update(turns=True), "turns must be an integer"),
+        (lambda item: item.update(duration_seconds="fast"), "duration_seconds must be a number"),
+    ],
+)
+def test_load_results_rejects_invalid_fields(tmp_path: Path, mutate: Any, message: str) -> None:
+    payload = json.loads(results_to_json([_eval_result("a")]))
+    mutate(payload[0])
+    path = tmp_path / "bad.json"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        load_results(path)
 
 
 def test_comparison_to_json_classifies_changes() -> None:

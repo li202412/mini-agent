@@ -46,12 +46,13 @@ def discover_mcp_servers(
     workspace: Path,
     *,
     include_project: bool = True,
+    config_path: Path | None = None,
 ) -> dict[str, McpServerConfig]:
-    """Merge MCP configs: user mcp.json < user config.toml < trusted project .mcp.json."""
+    """Merge MCP configs: user mcp.json < config.toml < trusted project .mcp.json."""
     configs: dict[str, McpServerConfig] = {}
     for name, config in _load_config_file(paths.mini_home() / "mcp.json").items():
         configs[name] = config
-    file_config = load_config_file()
+    file_config = load_config_file(config_path)
     for name, spec in file_config.mcp_servers.items():
         configs[name] = McpServerConfig(
             name=spec.name,

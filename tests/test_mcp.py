@@ -1,8 +1,10 @@
+import asyncio
 import io
 import json
 import logging
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
@@ -99,6 +101,9 @@ while True:
                 "id": request_id,
                 "result": {"content": [{"type": "text", "text": "boom"}], "isError": True},
             })
+        elif name == "hang":
+            sys.stderr.write("boom from stderr\\n")
+            sys.stderr.flush()
         else:
             send({
                 "jsonrpc": "2.0",
@@ -334,6 +339,29 @@ async def test_mcp_tool_adapter_returns_text_and_errors(tmp_path: Path) -> None:
         await client.close()
 
 
+async def test_mcp_client_timeout_includes_stderr_summary(tmp_path: Path) -> None:
+    config = McpServerConfig(
+        name="fake",
+        command=sys.executable,
+        args=(str(_write_server(tmp_path)),),
+        timeout_seconds=0.2,
+    )
+    client = McpClient(config)
+    await client.start()
+    try:
+        await client.initialize()
+        with pytest.raises(McpError) as excinfo:
+            await client.call_tool("hang", {})
+    finally:
+        await client.close()
+
+    message = str(excinfo.value)
+    assert "timed out" in message
+    assert "boom from stderr" in message
+    assert client._process is None
+    await client.close()
+
+
 async def test_mcp_tool_truncates_large_output(tmp_path: Path) -> None:
     class StubClient:
         def __init__(self, text: str, *, is_error: bool = False) -> None:
@@ -424,6 +452,211 @@ async def test_coding_session_registers_and_closes_mcp_tools(
     finally:
         await session.aclose()
     assert session.mcp_clients == []
+
+
+async def test_discover_mcp_servers_skips_unreadable_and_non_object_config(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    caplog.set_level(logging.WARNING)
+
+    (home / "mcp.json").mkdir()
+    assert discover_mcp_servers(tmp_path, include_project=False) == {}
+    assert any("failed to load MCP config" in record.getMessage() for record in caplog.records)
+
+    (home / "mcp.json").rmdir()
+    (home / "mcp.json").write_text("[]", encoding="utf-8")
+    caplog.clear()
+    assert discover_mcp_servers(tmp_path, include_project=False) == {}
+    assert any(
+        "top-level value must be an object" in record.getMessage() for record in caplog.records
+    )
+
+
+async def test_mcp_client_edges_without_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+    with pytest.raises(McpError, match="is not running"):
+        await client.request("ping")
+
+    await client._read_loop()
+    await client._read_stderr()
+
+    async def fake_request(method: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+        return {"tools": "nope"}
+
+    monkeypatch.setattr(client, "request", fake_request)
+    assert await client.list_tools() == []
+
+
+async def test_mcp_request_and_notify_without_params() -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+    sent: list[dict[str, Any]] = []
+
+    async def fake_send(payload: dict[str, Any]) -> None:
+        sent.append(payload)
+        if "id" in payload:
+            client._pending[payload["id"]].set_result({"jsonrpc": "2.0", "result": {}})
+
+    client._send = fake_send  # type: ignore[method-assign]
+    assert await client.request("ping") == {}
+    await client.notify("ping")
+    assert "params" not in sent[0]
+    assert "params" not in sent[1]
+
+
+async def test_mcp_send_reports_closed_input() -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+
+    class _BrokenStdin:
+        def write(self, data: bytes) -> None:
+            raise BrokenPipeError("closed")
+
+        async def drain(self) -> None:
+            return None
+
+    client._process = cast(Any, SimpleNamespace(stdin=_BrokenStdin()))
+    with pytest.raises(McpError, match="closed its input"):
+        await client._send({"jsonrpc": "2.0", "id": 1, "method": "ping"})
+
+
+async def test_mcp_read_loop_ignores_malformed_lines() -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+
+    class _FakeStdout:
+        def __init__(self, lines: list[bytes]) -> None:
+            self._lines = lines
+
+        async def readline(self) -> bytes:
+            return self._lines.pop(0) if self._lines else b""
+
+    client._process = cast(
+        Any,
+        SimpleNamespace(stdout=_FakeStdout([b"not json\n", b"[1]\n", b'{"id":"x"}\n', b""])),
+    )
+    await client._read_loop()
+
+
+async def test_mcp_read_stderr_keeps_non_empty_lines() -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+
+    class _FakeStderr:
+        def __init__(self, lines: list[bytes]) -> None:
+            self._lines = lines
+
+        async def readline(self) -> bytes:
+            return self._lines.pop(0) if self._lines else b""
+
+    client._process = cast(Any, SimpleNamespace(stderr=_FakeStderr([b"\n", b"boom\n", b""])))
+    await client._read_stderr()
+    assert client._stderr_summary() == "boom"
+
+
+async def test_mcp_fail_pending_sets_exception() -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+    future: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
+    client._pending[1] = future
+
+    client._fail_pending("closed")
+
+    with pytest.raises(McpError, match="closed"):
+        await future
+
+
+async def test_mcp_close_handles_already_exited_process() -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+
+    class _DoneProcess:
+        stdin = None
+        returncode = 0
+
+        async def wait(self) -> int:
+            return 0
+
+    client._process = cast(Any, _DoneProcess())
+    await client.close()
+    assert client._process is None
+
+
+async def test_mcp_tool_rejects_definition_without_name(tmp_path: Path) -> None:
+    client = McpClient(McpServerConfig(name="fake", command="unused"))
+    with pytest.raises(McpError, match="missing a name"):
+        McpTool(client, "fake", {})
+
+    cancel = CancelToken()
+    cancel.cancel()
+    ctx = ToolContext(workspace=tmp_path, cancel=cancel)
+    tool = McpTool(client, "fake", {"name": "echo"})
+    result = await tool.run({}, ctx)
+    assert result.is_error
+    assert "Cancelled" in result.content
+
+
+def test_render_content_handles_mixed_items() -> None:
+    from mini_coding.mcp import _render_content
+
+    assert _render_content("nope") == ""
+    mixed = [{"text": "a"}, {"type": "image"}, "raw", {"text": "b"}]
+    assert _render_content(mixed) == 'a\n{"type": "image"}\nb'
+
+
+async def test_connect_mcp_tools_skips_invalid_definitions(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    script = tmp_path / "bad_tools_server.py"
+    script.write_text(
+        """
+import json
+import sys
+
+
+def send(payload):
+    sys.stdout.write(json.dumps(payload) + "\\n")
+    sys.stdout.flush()
+
+
+while True:
+    line = sys.stdin.readline()
+    if not line:
+        break
+    message = json.loads(line)
+    method = message.get("method")
+    request_id = message.get("id")
+    if method == "initialize":
+        send({
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "result": {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}}},
+        })
+    elif method == "tools/list":
+        send({
+            "jsonrpc": "2.0",
+            "id": request_id,
+            "result": {"tools": [{"name": "ok", "inputSchema": {"type": "object"}}, {}]},
+        })
+""",
+        encoding="utf-8",
+    )
+    (home / "mcp.json").write_text(
+        json.dumps({"mcpServers": {"bad": {"command": sys.executable, "args": [str(script)]}}}),
+        encoding="utf-8",
+    )
+
+    tools, clients = await connect_mcp_tools(tmp_path, include_project=False)
+    try:
+        assert [tool.name for tool in tools] == ["mcp__bad__ok"]
+        assert len(clients) == 1
+    finally:
+        for client in clients:
+            await client.close()
 
 
 def test_renderer_shortens_mcp_tool_names() -> None:

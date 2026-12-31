@@ -622,6 +622,42 @@ def test_sessions_prune_rejects_invalid_keep(
     assert "--keep requires --prune" in capsys.readouterr().out
 
 
+def test_config_flag_loads_custom_config(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "custom.toml"
+    config.write_text('api_key = "test-key"\nmodel = "from-config"\n', encoding="utf-8")
+    captured: list[Any] = []
+
+    def factory(settings: Any) -> FakeProvider:
+        captured.append(settings)
+        return FakeProvider(script=[[TextDelta("ok"), ProviderDone()]])
+
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path), "--config", str(config), "hi"],
+        provider_factory=factory,
+    )
+    capsys.readouterr()
+
+    assert code == 0
+    assert captured[0].model == "from-config"
+
+
+def test_config_flag_invalid_toml_returns_2(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    config = tmp_path / "broken.toml"
+    config.write_text("model = [unterminated\n", encoding="utf-8")
+
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path), "--config", str(config), "hi"],
+        provider_factory=_factory(FakeProvider()),
+    )
+
+    assert code == 2
+    assert "error:" in capsys.readouterr().out
+
+
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])

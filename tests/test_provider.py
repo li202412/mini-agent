@@ -1,4 +1,6 @@
+import asyncio
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -11,6 +13,13 @@ from mini_agent.usage import Usage
 from mini_ai.errors import ProviderError
 from mini_ai.openai_compatible import OpenAICompatibleProvider
 from mini_ai.retry import RetryPolicy
+from mini_ai.stream import (
+    accumulate_tool_delta,
+    build_tool_call,
+    parse_chunk,
+    parse_stream,
+    parse_usage,
+)
 
 SSE_BODY = "\n".join(
     [
@@ -420,6 +429,103 @@ async def test_stream_does_not_fallback_for_other_400() -> None:
             cancel=CancelToken(),
         ):
             pass
+    assert len(calls) == 1
+
+
+def test_parse_chunk_rejects_invalid_payloads() -> None:
+    with pytest.raises(ProviderError, match="invalid stream chunk"):
+        parse_chunk("{not json")
+    with pytest.raises(ProviderError, match="must be a JSON object"):
+        parse_chunk("[1, 2]")
+
+
+def test_accumulate_tool_delta_handles_partial_payloads() -> None:
+    state: dict[int, dict[str, str]] = {}
+
+    accumulate_tool_delta(state, "nope")
+    accumulate_tool_delta(state, {"index": 0})
+    accumulate_tool_delta(state, {"index": 1, "function": {}})
+    accumulate_tool_delta(
+        state,
+        {"index": 2, "id": "c2", "function": {"name": "read", "arguments": "{}"}},
+    )
+
+    assert state[0] == {"id": "", "name": "", "arguments": ""}
+    assert state[1] == {"id": "", "name": "", "arguments": ""}
+    assert state[2] == {"id": "c2", "name": "read", "arguments": "{}"}
+
+
+def test_parse_usage_requires_integer_tokens() -> None:
+    assert parse_usage({"prompt_tokens": "1", "completion_tokens": 2}) is None
+    assert parse_usage("nope") is None
+
+
+def test_build_tool_call_rejects_non_object_arguments() -> None:
+    with pytest.raises(ProviderError, match="must be an object"):
+        build_tool_call(0, {"id": "c1", "name": "read", "arguments": "[1, 2]"})
+
+
+async def test_parse_stream_skips_malformed_choices() -> None:
+    async def lines() -> AsyncIterator[str]:
+        yield 'data: {"choices":["bad"]}'
+        yield 'data: {"choices":[{"delta":"bad"}]}'
+        yield 'data: {"choices":[{"delta":{"tool_calls":["bad"]}}]}'
+        yield 'data: {"choices":[{"delta":{"content":"ok"}}]}'
+        yield "data: [DONE]"
+
+    events = [event async for event in parse_stream(lines(), cancel=CancelToken())]
+
+    assert [event for event in events if isinstance(event, TextDelta)] == [TextDelta("ok")]
+    assert isinstance(events[-1], ProviderDone)
+
+
+async def test_parse_stream_stops_when_cancelled_mid_stream() -> None:
+    cancel = CancelToken()
+
+    async def lines() -> AsyncIterator[str]:
+        yield 'data: {"choices":[{"delta":{"content":"first"}}]}'
+        cancel.cancel()
+        yield 'data: {"choices":[{"delta":{"content":"second"}}]}'
+
+    events = [event async for event in parse_stream(lines(), cancel=cancel)]
+
+    assert [event for event in events if isinstance(event, TextDelta)] == [TextDelta("first")]
+    assert isinstance(events[-1], ProviderDone)
+
+
+async def test_retry_sleep_aborts_when_cancelled() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(503, text="unavailable")
+
+    cancel = CancelToken()
+    provider = OpenAICompatibleProvider(
+        api_key="test-key",
+        base_url="http://example.test/v1",
+        model="test-model",
+        transport=httpx.MockTransport(handler),
+        retry=RetryPolicy(max_attempts=3, base_delay=5.0, max_delay=5.0),
+    )
+
+    async def cancel_soon() -> None:
+        await asyncio.sleep(0.05)
+        cancel.cancel()
+
+    canceller = asyncio.create_task(cancel_soon())
+    events = [
+        event
+        async for event in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=cancel,
+        )
+    ]
+    await canceller
+
+    assert isinstance(events[-1], ProviderDone)
     assert len(calls) == 1
 
 
