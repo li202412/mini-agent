@@ -69,7 +69,19 @@ class OpenAICompatibleProvider:
         self.model = model
         self.timeout = timeout
         self._transport = transport
+        self._client: httpx.AsyncClient | None = None
         self.retry = retry or RetryPolicy()
+
+    def _get_client(self) -> httpx.AsyncClient:
+        if self._client is None:
+            self._client = build_client(timeout=self.timeout, transport=self._transport)
+        return self._client
+
+    async def aclose(self) -> None:
+        """Close the shared HTTP client, if one has been created."""
+        if self._client is not None:
+            await self._client.aclose()
+            self._client = None
 
     async def stream(
         self,
@@ -115,7 +127,7 @@ class OpenAICompatibleProvider:
         payload: dict[str, Any],
         cancel: CancelToken,
     ) -> AsyncIterator[ProviderEvent]:
-        client = build_client(timeout=self.timeout, transport=self._transport)
+        client = self._get_client()
         try:
             async with client.stream(
                 "POST",
@@ -130,8 +142,6 @@ class OpenAICompatibleProvider:
                     yield event
         except httpx.HTTPError as exc:
             raise ProviderError(f"request failed: {exc}", retryable=True) from exc
-        finally:
-            await client.aclose()
 
     def _http_error(self, response: httpx.Response, body: str) -> ProviderError:
         status = response.status_code

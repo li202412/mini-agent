@@ -20,6 +20,7 @@ _KNOWN_KEYS = frozenset(
         "api_key",
         "base_url",
         "model",
+        "request_timeout",
         "max_turns",
         "context_limit",
         "compact_threshold",
@@ -58,6 +59,7 @@ class FileConfig:
     api_key: str | None = None
     base_url: str | None = None
     model: str | None = None
+    request_timeout: float | None = None
     max_turns: int | None = None
     context_limit: int | None = None
     compact_threshold: float | None = None
@@ -92,6 +94,7 @@ def load_config_file(path: Path | None = None) -> FileConfig:
         api_key=_optional_str(data, "api_key"),
         base_url=_optional_str(data, "base_url"),
         model=_optional_str(data, "model"),
+        request_timeout=_optional_positive_number(data, "request_timeout"),
         max_turns=_optional_int(data, "max_turns", minimum=1),
         context_limit=_optional_int(data, "context_limit", minimum=1),
         compact_threshold=_optional_threshold(data, "compact_threshold"),
@@ -122,6 +125,15 @@ def _optional_bool(data: dict[str, Any], key: str) -> bool | None:
     if not isinstance(value, bool):
         raise ConfigError(f"{key} must be true or false")
     return value
+
+
+def _optional_positive_number(data: dict[str, Any], key: str) -> float | None:
+    value = data.get(key)
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or value <= 0:
+        raise ConfigError(f"{key} must be a positive number")
+    return float(value)
 
 
 def _optional_int(data: dict[str, Any], key: str, *, minimum: int) -> int | None:

@@ -1,4 +1,5 @@
 import json
+from typing import Any
 
 import httpx
 import pytest
@@ -84,6 +85,52 @@ async def test_stream_parses_text_thinking_and_tool_calls() -> None:
     assert payload["messages"][0] == {"role": "system", "content": "system"}
     assert payload["tools"] == [{"type": "function", "function": {"name": "read"}}]
     assert payload["stream_options"] == {"include_usage": True}
+
+
+async def test_provider_reuses_client_until_closed(monkeypatch: pytest.MonkeyPatch) -> None:
+    import mini_ai.openai_compatible as module
+
+    created: list[int] = []
+    original = module.build_client
+
+    def counting_build(*args: Any, **kwargs: Any) -> httpx.AsyncClient:
+        created.append(1)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(module, "build_client", counting_build)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=SSE_BODY)
+
+    provider = _provider(httpx.MockTransport(handler))
+    try:
+        for _ in range(2):
+            events = [
+                event
+                async for event in provider.stream(
+                    [UserMessage(content="hi")],
+                    system_prompt="",
+                    tools=[],
+                    cancel=CancelToken(),
+                )
+            ]
+            assert isinstance(events[-1], ProviderDone)
+        assert len(created) == 1
+
+        await provider.aclose()
+        events = [
+            event
+            async for event in provider.stream(
+                [UserMessage(content="hi")],
+                system_prompt="",
+                tools=[],
+                cancel=CancelToken(),
+            )
+        ]
+        assert isinstance(events[-1], ProviderDone)
+        assert len(created) == 2
+    finally:
+        await provider.aclose()
 
 
 async def test_stream_parses_usage_chunk() -> None:

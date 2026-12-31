@@ -306,6 +306,9 @@ class CodingSession:
         """Release long-lived resources owned by the session."""
         await close_mcp_clients(self.mcp_clients)
         self.mcp_clients.clear()
+        close_provider = getattr(self.provider, "aclose", None)
+        if callable(close_provider):
+            await close_provider()
 
     def _apply_compaction(self, result: CompactionResult) -> None:
         self.harness.replace_messages(result.messages)

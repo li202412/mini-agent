@@ -19,6 +19,7 @@ __all__ = [
     "DEFAULT_CONTEXT_LIMIT",
     "DEFAULT_MAX_TURNS",
     "DEFAULT_MODEL",
+    "DEFAULT_REQUEST_TIMEOUT",
     "DEFAULT_RETRY_MAX_ATTEMPTS",
     "DEFAULT_SYSTEM_PROMPT",
     "MIN_KEEP_TOKENS",
@@ -33,6 +34,7 @@ DEFAULT_MAX_TURNS = 12
 DEFAULT_CONTEXT_LIMIT = 128_000
 DEFAULT_COMPACT_THRESHOLD = 0.8
 DEFAULT_RETRY_MAX_ATTEMPTS = 3
+DEFAULT_REQUEST_TIMEOUT = 120.0
 MIN_KEEP_TOKENS = 64
 DEFAULT_SYSTEM_PROMPT = """\
 You are mini, a concise coding assistant working inside the user's project directory.
@@ -55,6 +57,7 @@ class Settings:
     compact_keep_tokens: int | None = None
     compaction_enabled: bool = True
     retry_max_attempts: int = DEFAULT_RETRY_MAX_ATTEMPTS
+    request_timeout: float = DEFAULT_REQUEST_TIMEOUT
     agents_md_enabled: bool = True
     approval_mode: ApprovalMode = "ask"
     parallel_tool_calls: bool = True
@@ -72,6 +75,8 @@ class Settings:
             raise ConfigError("compact_keep_tokens must be at least 1")
         if self.retry_max_attempts < 1:
             raise ConfigError("retry_max_attempts must be at least 1")
+        if self.request_timeout <= 0:
+            raise ConfigError("request_timeout must be a positive number")
         if self.approval_mode not in APPROVAL_MODES:
             raise ConfigError(
                 f"invalid approval mode: {self.approval_mode!r} (expected ask, auto, or readonly)"
@@ -140,6 +145,13 @@ def load_settings(
     resolved_retries = (
         retry_max_attempts if retry_max_attempts is not None else file_config.retry_max_attempts
     )
+    resolved_timeout = _env_request_timeout(environment)
+    if resolved_timeout is None:
+        resolved_timeout = (
+            file_config.request_timeout
+            if file_config.request_timeout is not None
+            else DEFAULT_REQUEST_TIMEOUT
+        )
     resolved_agents_md = agents_md_enabled
     if resolved_agents_md is None:
         resolved_agents_md = file_config.agents_md if file_config.agents_md is not None else True
@@ -171,12 +183,26 @@ def load_settings(
         retry_max_attempts=(
             resolved_retries if resolved_retries is not None else DEFAULT_RETRY_MAX_ATTEMPTS
         ),
+        request_timeout=resolved_timeout,
         agents_md_enabled=resolved_agents_md,
         approval_mode=cast(ApprovalMode, resolved_approval),
         parallel_tool_calls=resolved_parallel,
         command_policy=file_config.policy,
         audit_log=file_config.audit_log if file_config.audit_log is not None else True,
     )
+
+
+def _env_request_timeout(environment: Mapping[str, str]) -> float | None:
+    raw = environment.get("MINI_REQUEST_TIMEOUT")
+    if not raw:
+        return None
+    try:
+        value = float(raw)
+    except ValueError as exc:
+        raise ConfigError(f"invalid MINI_REQUEST_TIMEOUT: {raw!r}") from exc
+    if value <= 0:
+        raise ConfigError(f"invalid MINI_REQUEST_TIMEOUT: {raw!r}")
+    return value
 
 
 def _env_parallel_tools(environment: Mapping[str, str]) -> bool | None:

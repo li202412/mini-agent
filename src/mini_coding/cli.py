@@ -106,6 +106,7 @@ def _default_provider(settings: Settings) -> ModelProvider:
         api_key=settings.api_key,
         base_url=settings.base_url,
         model=settings.model,
+        timeout=settings.request_timeout,
         retry=RetryPolicy(max_attempts=settings.retry_max_attempts),
     )
 
@@ -212,7 +213,7 @@ async def _read_input(reader: _LineReader, prompt: str) -> str | None:
         parts.append(head)
         raw = await reader.read(CONTINUATION_PROMPT)
         if raw is None:
-            return "\n".join(parts)
+            return None
 
 
 async def _run_prompt_interactive(
@@ -309,9 +310,9 @@ async def _repl(
             return 0
         result = await commands.dispatch(session, line)
         if result is not None:
-            history.add(line)
             if result.should_exit:
                 return 0
+            history.add(line)
             if result.output is not None:
                 renderer.console.print(result.output)
             if result.prompt is not None:
@@ -428,7 +429,12 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
     except ConfigError as exc:
         console.print(f"[red]error:[/] {exc}")
         return 2
-    results = await run_eval(tasks, provider, timeout=args.timeout)
+    try:
+        results = await run_eval(tasks, provider, timeout=args.timeout)
+    finally:
+        close_provider = getattr(provider, "aclose", None)
+        if callable(close_provider):
+            await close_provider()
     if args.save is not None:
         if not args.save.parent.is_dir():
             console.print(f"[red]error:[/] directory does not exist: {args.save.parent}")

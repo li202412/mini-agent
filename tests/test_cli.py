@@ -527,6 +527,46 @@ def test_repl_persists_prompt_history(
     assert "hello there" in (home / "history.jsonl").read_text(encoding="utf-8")
 
 
+def test_repl_continuation_eof_cancels_partial_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = iter(["partial \\"])
+
+    def fake_input(_prompt: str = "") -> str:
+        try:
+            return next(answers)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    provider = FakeProvider(script=[[TextDelta("reply"), ProviderDone()]])
+
+    code = main(["--no-session", "--cwd", str(tmp_path)], provider_factory=_factory(provider))
+
+    capsys.readouterr()
+    assert code == 0
+    assert not provider.requests
+
+
+def test_repl_exit_command_is_not_added_to_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("MINI_HOME", str(home))
+    answers = iter(["/exit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path)],
+        provider_factory=_factory(FakeProvider()),
+    )
+
+    capsys.readouterr()
+    assert code == 0
+    history_file = home / "history.jsonl"
+    assert not history_file.exists() or "/exit" not in history_file.read_text(encoding="utf-8")
+
+
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])

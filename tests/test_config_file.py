@@ -12,6 +12,7 @@ from mini_coding.config import (
     DEFAULT_CONTEXT_LIMIT,
     DEFAULT_MAX_TURNS,
     DEFAULT_MODEL,
+    DEFAULT_REQUEST_TIMEOUT,
     DEFAULT_RETRY_MAX_ATTEMPTS,
     ConfigError,
     Settings,
@@ -27,6 +28,7 @@ _ENV_KEYS = (
     "MINI_APPROVAL",
     "MINI_PARALLEL_TOOLS",
     "MINI_CONTEXT_LIMIT",
+    "MINI_REQUEST_TIMEOUT",
 )
 
 
@@ -60,6 +62,7 @@ def test_missing_config_file_uses_defaults(tmp_path: Path) -> None:
     assert settings.compact_threshold == DEFAULT_COMPACT_THRESHOLD
     assert settings.compaction_enabled is True
     assert settings.retry_max_attempts == DEFAULT_RETRY_MAX_ATTEMPTS
+    assert settings.request_timeout == DEFAULT_REQUEST_TIMEOUT
     assert settings.agents_md_enabled is True
     assert settings.approval_mode == "ask"
     assert settings.parallel_tool_calls is True
@@ -100,6 +103,7 @@ def test_full_config_file_applies_all_fields(tmp_path: Path) -> None:
                 "compact_threshold = 0.5",
                 "compaction_enabled = false",
                 "retry_max_attempts = 2",
+                "request_timeout = 30.5",
                 "agents_md = false",
                 'approval = "auto"',
                 "parallel_tools = false",
@@ -117,6 +121,7 @@ def test_full_config_file_applies_all_fields(tmp_path: Path) -> None:
     assert settings.compact_threshold == 0.5
     assert settings.compaction_enabled is False
     assert settings.retry_max_attempts == 2
+    assert settings.request_timeout == 30.5
     assert settings.agents_md_enabled is False
     assert settings.approval_mode == "auto"
     assert settings.parallel_tool_calls is False
@@ -256,6 +261,10 @@ def test_cli_respects_config_false_and_flags_override(
         '[mcp_servers.fake]\ncommand = "cmd"\nargs = [1]',
         '[mcp_servers.fake]\ncommand = "cmd"\nenv = { K = 1 }',
         "audit_log = 1",
+        "request_timeout = 0",
+        "request_timeout = -1",
+        'request_timeout = "fast"',
+        "request_timeout = true",
         "policy = 1",
         "[policy]\nunknown = 1",
         '[policy]\nallow_commands = "pytest"',
@@ -276,6 +285,27 @@ def test_unknown_key_error_lists_the_key(tmp_path: Path) -> None:
 
     with pytest.raises(ConfigError, match="bogus_option"):
         load_config_file(path)
+
+
+def test_request_timeout_env_overrides_config(tmp_path: Path) -> None:
+    path = _write_config(tmp_path, "request_timeout = 30.5\n")
+
+    from_env = load_settings(
+        env={"MINI_REQUEST_TIMEOUT": "45"},
+        config_path=path,
+        workspace=tmp_path,
+    )
+
+    assert from_env.request_timeout == 45.0
+
+
+@pytest.mark.parametrize("value", ["fast", "0", "-1"])
+def test_invalid_request_timeout_env_raises(tmp_path: Path, value: str) -> None:
+    with pytest.raises(ConfigError, match="MINI_REQUEST_TIMEOUT"):
+        load_settings(
+            env={"MINI_REQUEST_TIMEOUT": value},
+            config_path=tmp_path / "missing.toml",
+        )
 
 
 @pytest.mark.parametrize("value", ["0", "false", "FALSE", "off", "no"])
