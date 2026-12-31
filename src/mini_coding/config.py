@@ -61,6 +61,11 @@ class Settings:
             raise ConfigError(
                 f"invalid approval mode: {self.approval_mode!r} (expected ask, auto, or readonly)"
             )
+        if self.api_key and any(not 33 <= ord(char) <= 126 for char in self.api_key):
+            raise ConfigError(
+                "invalid API key: contains whitespace or non-ASCII characters; "
+                "check MINI_API_KEY / OPENAI_API_KEY"
+            )
         object.__setattr__(self, "workspace", Path(self.workspace).expanduser().resolve())
         object.__setattr__(self, "base_url", self.base_url.rstrip("/"))
 

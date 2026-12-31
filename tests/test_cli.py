@@ -79,6 +79,17 @@ def test_missing_api_key_reports_error(
     assert "missing API key" in capsys.readouterr().out
 
 
+def test_invalid_api_key_reports_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("MINI_API_KEY", "你的key")
+
+    code = main(["--no-session", "--cwd", str(tmp_path), "hello"])
+
+    assert code == 2
+    assert "invalid API key" in capsys.readouterr().out
+
+
 def test_interactive_chat_exits_on_quit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

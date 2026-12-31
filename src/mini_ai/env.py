@@ -6,7 +6,8 @@ from collections.abc import Mapping
 
 
 def env_api_key(environment: Mapping[str, str]) -> str:
-    return environment.get("MINI_API_KEY") or environment.get("OPENAI_API_KEY") or ""
+    raw = environment.get("MINI_API_KEY") or environment.get("OPENAI_API_KEY") or ""
+    return raw.strip()
 
 
 def env_base_url(environment: Mapping[str, str]) -> str | None:
