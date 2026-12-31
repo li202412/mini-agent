@@ -18,6 +18,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Errors name their cause**: transport failures read `request failed (ConnectError): ...`, HTTP errors include the reason phrase, stream errors include the provider error code, and `ProviderError` gains a `kind` attribute.
 - Root `AGENTS.md` describing architecture boundaries, gates, and documentation expectations; new test suites `test_sandbox.py`, `test_context_recovery.py`, `test_observability.py`, and the event/message wire contract in `test_event_contract.py`; test count 461.
 
+### Fixed
+
+- Eval `command_succeeds` checks that time out now terminate the whole subprocess tree (`taskkill /T` on Windows, process group elsewhere) and run in a new POSIX session, so temporary workspaces are released reliably on Windows (fixes the intermittent `WinError 32` cleanup failure seen on the Python 3.13 runner).
+
 ### Changed
 
 - `BashTool` now delegates process execution to an `ExecBackend` (`LocalBackend` by default); shell selection helpers moved to `mini_coding/sandbox.py` and remain re-exported from `mini_coding.tools`.

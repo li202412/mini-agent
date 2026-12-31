@@ -132,10 +132,10 @@ class LocalBackend(ExecBackend):
         try:
             stdout, stderr = await asyncio.wait_for(process.communicate(), timeout=timeout)
         except TimeoutError:
-            await _terminate_process(process)
+            await terminate_process(process)
             return ExecResult(output="", exit_code=None, timed_out=True)
         except asyncio.CancelledError:
-            await _terminate_process(process)
+            await terminate_process(process)
             raise
         return ExecResult(output=_combine_output(stdout, stderr), exit_code=process.returncode)
 
@@ -246,10 +246,11 @@ async def _stop_container(container_name: str, process: asyncio.subprocess.Proce
         )
         with suppress(TimeoutError, Exception):
             await asyncio.wait_for(killer.wait(), timeout=10)
-    await _terminate_process(process)
+    await terminate_process(process)
 
 
-async def _terminate_process(process: asyncio.subprocess.Process) -> None:
+async def terminate_process(process: asyncio.subprocess.Process) -> None:
+    """Forcefully stop a subprocess tree (taskkill on Windows, process group elsewhere)."""
     if platform.system() == "Windows":
         with suppress(Exception):
             killer = await asyncio.create_subprocess_exec(
@@ -289,4 +290,5 @@ __all__: Sequence[str] = (
     "docker_available",
     "make_backend",
     "resolve_shell",
+    "terminate_process",
 )

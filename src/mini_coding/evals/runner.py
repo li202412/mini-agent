@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import platform
 import sys
 import tempfile
 import time
@@ -32,6 +33,7 @@ from mini_coding.evals.models import (
     FileNotContains,
 )
 from mini_coding.paths import atomic_write_text
+from mini_coding.sandbox import terminate_process
 from mini_coding.system_prompt import PromptResources, build_system_prompt
 from mini_coding.tools import build_shell_command, create_coding_tools, resolve_shell
 
@@ -432,6 +434,9 @@ async def _run_command_check(
     command = _resolve_python_command(check.command)
     shell = resolve_shell()
     script = build_shell_command(command, shell)
+    spawn_kwargs: dict[str, Any] = {}
+    if platform.system() != "Windows":
+        spawn_kwargs["start_new_session"] = True
     process = await asyncio.create_subprocess_exec(
         shell.executable,
         *shell.args,
@@ -439,15 +444,18 @@ async def _run_command_check(
         cwd=workspace,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,
+        **spawn_kwargs,
     )
     try:
         output_bytes, _ = await asyncio.wait_for(
             process.communicate(), timeout=check.timeout_seconds
         )
     except TimeoutError:
-        process.kill()
-        await process.wait()
+        await terminate_process(process)
         return CheckResult(description, False, f"timed out after {check.timeout_seconds}s")
+    except asyncio.CancelledError:
+        await terminate_process(process)
+        raise
     output = output_bytes.decode("utf-8", errors="replace").strip()
     passed = process.returncode == 0
     detail = "" if passed else _tail(output) or f"exit code {process.returncode}"
