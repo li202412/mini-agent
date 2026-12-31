@@ -63,6 +63,28 @@ def test_missing_config_file_uses_defaults(tmp_path: Path) -> None:
     assert settings.agents_md_enabled is True
     assert settings.approval_mode == "ask"
     assert settings.parallel_tool_calls is True
+    assert settings.command_policy.is_empty
+    assert settings.audit_log is True
+
+
+def test_config_file_parses_policy_and_audit_log(tmp_path: Path) -> None:
+    path = _write_config(
+        tmp_path,
+        "\n".join(
+            [
+                "audit_log = false",
+                "[policy]",
+                "deny_commands = ['rm\\s+-rf']",
+                "allow_commands = ['^pytest\\b']",
+            ]
+        ),
+    )
+
+    settings = load_settings(env={}, config_path=path, workspace=tmp_path)
+
+    assert settings.audit_log is False
+    assert settings.command_policy.deny_commands == (r"rm\s+-rf",)
+    assert settings.command_policy.allow_commands == (r"^pytest\b",)
 
 
 def test_full_config_file_applies_all_fields(tmp_path: Path) -> None:
@@ -233,6 +255,13 @@ def test_cli_respects_config_false_and_flags_override(
         '[mcp_servers.fake]\ncommand = "cmd"\ntimeout_seconds = -1',
         '[mcp_servers.fake]\ncommand = "cmd"\nargs = [1]',
         '[mcp_servers.fake]\ncommand = "cmd"\nenv = { K = 1 }',
+        "audit_log = 1",
+        "policy = 1",
+        "[policy]\nunknown = 1",
+        '[policy]\nallow_commands = "pytest"',
+        "[policy]\ndeny_commands = [1]",
+        "[policy]\ndeny_commands = ['(']",
+        "[policy]\nallow_commands = ['']",
     ],
 )
 def test_invalid_config_file_raises_config_error(tmp_path: Path, text: str) -> None:

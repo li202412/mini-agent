@@ -11,6 +11,7 @@ from typing import cast
 from mini_ai.env import env_api_key, env_base_url, env_model
 from mini_coding.approvals import APPROVAL_MODES, ApprovalMode
 from mini_coding.config_file import ConfigError, load_config_file
+from mini_coding.policy import CommandPolicy
 
 __all__ = [
     "DEFAULT_BASE_URL",
@@ -57,6 +58,8 @@ class Settings:
     agents_md_enabled: bool = True
     approval_mode: ApprovalMode = "ask"
     parallel_tool_calls: bool = True
+    command_policy: CommandPolicy = field(default_factory=CommandPolicy)
+    audit_log: bool = True
 
     def __post_init__(self) -> None:
         if self.max_turns < 1:
@@ -171,6 +174,8 @@ def load_settings(
         agents_md_enabled=resolved_agents_md,
         approval_mode=cast(ApprovalMode, resolved_approval),
         parallel_tool_calls=resolved_parallel,
+        command_policy=file_config.policy,
+        audit_log=file_config.audit_log if file_config.audit_log is not None else True,
     )
 
 

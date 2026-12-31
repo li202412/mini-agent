@@ -14,6 +14,7 @@ from rich.console import Console
 
 from mini_agent.loop import BeforeToolCall
 from mini_agent.messages import ToolCall
+from mini_coding.policy import AuditLog, CommandPolicy
 from mini_coding.render import render_approval
 
 ApprovalMode = Literal["ask", "auto", "readonly"]
@@ -105,19 +106,71 @@ def make_before_tool_call(
     approver: Approver | None,
     *,
     workspace: Path,
+    policy: CommandPolicy | None = None,
+    audit: AuditLog | None = None,
+    mode: ApprovalMode | None = None,
 ) -> BeforeToolCall | None:
-    """Adapt an approver to the kernel's ``before_tool_call`` hook."""
-    if approver is None:
+    """Adapt an approver to the kernel's ``before_tool_call`` hook.
+
+    Policy deny rules apply in every mode (including ``auto``); allow rules only
+    bypass the prompt in ``ask`` mode. Every decision is appended to ``audit``.
+    """
+    has_policy = policy is not None and not policy.is_empty
+    if approver is None and audit is None and not has_policy:
         return None
 
     async def before_tool_call(call: ToolCall) -> str | None:
+        if policy is not None:
+            denied_by = policy.deny_match(call.name, call.arguments)
+            if denied_by is not None:
+                _record(audit, call, "deny", "policy_deny", workspace, detail=denied_by)
+                return f"Tool call denied by policy: {call.name} matches {denied_by!r}"
+        if approver is None:
+            _record(audit, call, "allow", "auto", workspace)
+            return None
+        if mode == "ask" and policy is not None:
+            allowed_by = policy.allow_match(call.name, call.arguments)
+            if allowed_by is not None:
+                _record(audit, call, "allow", "policy_allow", workspace, detail=allowed_by)
+                return None
         preview = build_preview(call.name, call.arguments, workspace)
         request = ApprovalRequest(tool_name=call.name, arguments=call.arguments, preview=preview)
         if await approver(request):
+            _record(audit, call, "allow", _approval_reason(mode, call.name, True), workspace)
             return None
+        _record(audit, call, "deny", _approval_reason(mode, call.name, False), workspace)
         return f"Tool call rejected: {call.name}"
 
     return before_tool_call
+
+
+def _approval_reason(mode: ApprovalMode | None, tool_name: str, approved: bool) -> str:
+    if mode == "readonly":
+        return "readonly_tool" if approved else "readonly_mode"
+    if mode == "ask":
+        if approved:
+            return "auto_allow" if classify(tool_name, "ask") == "allow" else "user_approved"
+        return "user_denied"
+    return "approved" if approved else "denied"
+
+
+def _record(
+    audit: AuditLog | None,
+    call: ToolCall,
+    decision: str,
+    reason: str,
+    workspace: Path,
+    *,
+    detail: str | None = None,
+) -> None:
+    if audit is not None:
+        audit.record(
+            call,
+            decision=decision,
+            reason=reason,
+            workspace=workspace,
+            detail=detail,
+        )
 
 
 def _write_preview(arguments: dict[str, Any], workspace: Path) -> str | None:

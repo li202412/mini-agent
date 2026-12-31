@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,6 +10,7 @@ from typing import Any
 
 from mini_coding import paths
 from mini_coding.approvals import APPROVAL_MODES
+from mini_coding.policy import CommandPolicy
 
 CONFIG_FILENAME = "config.toml"
 DEFAULT_MCP_TIMEOUT_SECONDS = 30.0
@@ -27,8 +29,11 @@ _KNOWN_KEYS = frozenset(
         "approval",
         "parallel_tools",
         "mcp_servers",
+        "policy",
+        "audit_log",
     }
 )
+_POLICY_KEYS = frozenset({"deny_commands", "allow_commands"})
 
 
 class ConfigError(ValueError):
@@ -61,6 +66,8 @@ class FileConfig:
     agents_md: bool | None = None
     approval: str | None = None
     parallel_tools: bool | None = None
+    policy: CommandPolicy = field(default_factory=CommandPolicy)
+    audit_log: bool | None = None
     mcp_servers: dict[str, McpServerSpec] = field(default_factory=dict)
 
 
@@ -93,6 +100,8 @@ def load_config_file(path: Path | None = None) -> FileConfig:
         agents_md=_optional_bool(data, "agents_md"),
         approval=_optional_approval(data),
         parallel_tools=_optional_bool(data, "parallel_tools"),
+        policy=_parse_policy(data.get("policy")),
+        audit_log=_optional_bool(data, "audit_log"),
         mcp_servers=_parse_mcp_servers(data.get("mcp_servers")),
     )
 
@@ -144,6 +153,38 @@ def _optional_approval(data: dict[str, Any]) -> str | None:
     if not isinstance(value, str) or value not in APPROVAL_MODES:
         raise ConfigError("approval must be one of: ask, auto, readonly")
     return value
+
+
+def _parse_policy(raw: Any) -> CommandPolicy:
+    if raw is None:
+        return CommandPolicy()
+    if not isinstance(raw, dict):
+        raise ConfigError("policy must be a table")
+    unknown = sorted(set(raw) - _POLICY_KEYS)
+    if unknown:
+        raise ConfigError(f"unknown policy key(s): {', '.join(unknown)}")
+    return CommandPolicy(
+        deny_commands=_regex_list(raw, "deny_commands"),
+        allow_commands=_regex_list(raw, "allow_commands"),
+    )
+
+
+def _regex_list(data: dict[str, Any], key: str) -> tuple[str, ...]:
+    raw = data.get(key)
+    if raw is None:
+        return ()
+    if not isinstance(raw, list):
+        raise ConfigError(f"policy.{key} must be an array of regex strings")
+    patterns: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item:
+            raise ConfigError(f"policy.{key} must be an array of non-empty regex strings")
+        try:
+            re.compile(item)
+        except re.error as exc:
+            raise ConfigError(f"invalid regex in policy.{key}: {item!r}: {exc}") from exc
+        patterns.append(item)
+    return tuple(patterns)
 
 
 def _parse_mcp_servers(raw: Any) -> dict[str, McpServerSpec]:

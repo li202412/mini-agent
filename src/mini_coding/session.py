@@ -33,6 +33,7 @@ from mini_coding.context_window import (
     needs_compaction,
 )
 from mini_coding.mcp import McpClient, close_mcp_clients, connect_mcp_tools
+from mini_coding.policy import AuditLog
 from mini_coding.resources import (
     PromptTemplate,
     Skill,
@@ -121,7 +122,14 @@ class CodingSession:
             history = storage.messages()
         if approver is None and settings.approval_mode != "auto":
             approver = make_approver(Console(), settings.approval_mode, interactive=interactive)
-        before_tool_call = make_before_tool_call(approver, workspace=settings.workspace)
+        audit = AuditLog() if settings.audit_log else None
+        before_tool_call = make_before_tool_call(
+            approver,
+            workspace=settings.workspace,
+            policy=settings.command_policy,
+            audit=audit,
+            mode=settings.approval_mode,
+        )
         tools = create_coding_tools()
         tools.register(
             SubagentTool(

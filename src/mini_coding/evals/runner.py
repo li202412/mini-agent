@@ -53,6 +53,7 @@ async def run_task(
             max_turns=task.max_turns,
             approval_mode="auto",
             compaction_enabled=False,
+            audit_log=False,
         )
         harness = AgentHarness(
             AgentHarnessConfig(

@@ -1,4 +1,5 @@
 import io
+import json
 from pathlib import Path
 
 from rich.console import Console
@@ -11,6 +12,7 @@ from mini_coding.approvals import (
     make_approver,
     make_before_tool_call,
 )
+from mini_coding.policy import AuditLog, CommandPolicy
 
 
 def _console() -> tuple[Console, io.StringIO]:
@@ -151,3 +153,91 @@ async def test_make_before_tool_call_converts_approver(tmp_path: Path) -> None:
     deny_hook = make_before_tool_call(deny_all, workspace=tmp_path)
     assert deny_hook is not None
     assert await deny_hook(call) == "Tool call rejected: write"
+
+
+async def test_before_tool_call_policy_denies_even_in_auto_mode(tmp_path: Path) -> None:
+    policy = CommandPolicy(deny_commands=(r"rm\s+-rf",))
+    hook = make_before_tool_call(None, workspace=tmp_path, policy=policy, mode="auto")
+    assert hook is not None
+
+    denied = await hook(ToolCall(id="c1", name="bash", arguments={"command": "rm -rf /"}))
+    allowed = await hook(ToolCall(id="c2", name="bash", arguments={"command": "ls"}))
+
+    assert denied is not None
+    assert "denied by policy" in denied
+    assert allowed is None
+
+
+async def test_before_tool_call_policy_allowlist_bypasses_prompt_in_ask_mode(
+    tmp_path: Path,
+) -> None:
+    requests: list[ApprovalRequest] = []
+
+    async def approve(request: ApprovalRequest) -> bool:
+        requests.append(request)
+        return False
+
+    policy = CommandPolicy(allow_commands=(r"^pytest\b",))
+    hook = make_before_tool_call(approve, workspace=tmp_path, policy=policy, mode="ask")
+    assert hook is not None
+
+    allowed = await hook(ToolCall(id="c1", name="bash", arguments={"command": "pytest -q"}))
+    assert allowed is None
+    assert requests == []
+
+    denied = await hook(ToolCall(id="c2", name="bash", arguments={"command": "ls"}))
+    assert denied == "Tool call rejected: bash"
+    assert len(requests) == 1
+
+
+async def test_before_tool_call_policy_allowlist_does_not_override_readonly(
+    tmp_path: Path,
+) -> None:
+    console, _ = _console()
+    approver = make_approver(console, "readonly")
+    policy = CommandPolicy(allow_commands=(r"^pytest\b",))
+    hook = make_before_tool_call(approver, workspace=tmp_path, policy=policy, mode="readonly")
+    assert hook is not None
+
+    result = await hook(ToolCall(id="c1", name="bash", arguments={"command": "pytest -q"}))
+
+    assert result == "Tool call rejected: bash"
+
+
+async def test_before_tool_call_records_audit_decisions(tmp_path: Path) -> None:
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    console, _ = _console()
+    approver = make_approver(console, "readonly")
+    policy = CommandPolicy(deny_commands=(r"rm\s+-rf",), allow_commands=(r"^pytest\b",))
+    hook = make_before_tool_call(
+        approver,
+        workspace=tmp_path,
+        policy=policy,
+        audit=audit,
+        mode="readonly",
+    )
+    assert hook is not None
+
+    await hook(ToolCall(id="1", name="bash", arguments={"command": "rm -rf x"}))
+    await hook(ToolCall(id="2", name="read", arguments={"path": "a.txt"}))
+    await hook(ToolCall(id="3", name="bash", arguments={"command": "ls"}))
+
+    lines = audit.path.read_text(encoding="utf-8").splitlines()
+    entries = [json.loads(line) for line in lines]
+    assert [(entry["decision"], entry["reason"]) for entry in entries] == [
+        ("deny", "policy_deny"),
+        ("allow", "readonly_tool"),
+        ("deny", "readonly_mode"),
+    ]
+
+
+async def test_before_tool_call_with_only_audit_records_auto_allow(tmp_path: Path) -> None:
+    audit = AuditLog(tmp_path / "audit.jsonl")
+    hook = make_before_tool_call(None, workspace=tmp_path, audit=audit, mode="auto")
+    assert hook is not None
+
+    assert await hook(ToolCall(id="c1", name="bash", arguments={"command": "ls"})) is None
+
+    entry = json.loads(audit.path.read_text(encoding="utf-8"))
+    assert entry["decision"] == "allow"
+    assert entry["reason"] == "auto"

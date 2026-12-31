@@ -23,6 +23,7 @@
 - **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage
 - **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`，`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
 - **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览，`a` 可本会话内放行
+- **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.mini-agent/audit.jsonl`
 - **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移
 - **上下文压缩**：token 估算触发阈值，旧消息摘要为一条消息并追加 `compaction` 条目，切分点不拆开 tool_call 与结果
 - **系统提示词确定性拼装**：base → 工作区/平台 → 工具约定 → AGENTS.md → Skills 索引
@@ -116,6 +117,13 @@ compaction_enabled = true
 retry_max_attempts = 3
 agents_md = true
 parallel_tools = true
+audit_log = true
+
+[policy]
+# 匹配到任一正则的 bash 命令直接拒绝（所有模式生效，包括 --yolo）
+deny_commands = ['rm\s+-rf', 'git\s+push\s+--force']
+# ask 模式下匹配这些正则的 bash 命令自动放行（白名单）
+allow_commands = ['^pytest\b', '^python -m pytest\b']
 
 [mcp_servers.filesystem]
 command = "npx"
@@ -126,7 +134,7 @@ timeout_seconds = 30
 
 - 优先级：**CLI 参数 > 环境变量 > `config.toml` > 内置默认**
 - `--no-compact`、`--no-agents-md`、`--no-parallel-tools` 仅在显式指定时覆盖配置文件
-- 未知 key、类型错误、非法 `approval`、`mcp_servers.<name>` 缺少 `command` 或 `timeout_seconds` 非正数都会报 `ConfigError`，CLI 以退出码 2 退出
+- 未知 key、类型错误、非法 `approval`、`[policy]` 中的非法正则、`mcp_servers.<name>` 缺少 `command` 或 `timeout_seconds` 非正数都会报 `ConfigError`，CLI 以退出码 2 退出
 - `api_key` 写在本地文件便于开发，请自行保护文件权限；CI 或共享环境建议改用环境变量
 
 ### 命令行参数
@@ -205,6 +213,27 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 - `write` / `edit` 会先展示 unified diff（截断 60 行），`bash` 展示 `$ command`，`mcp__*` 展示 JSON 参数
 - 非交互场景（单次执行）默认拒绝非只读调用，并提示使用 `--yolo`
 - 子 Agent 在父级审批 `agent` 调用后，其内部工具调用共享同一审批 hook；`explore` 子 Agent 本身只有只读工具
+
+## 命令策略与审计日志
+
+`config.toml` 的 `[policy]` 用 Python 正则匹配 `bash` 工具的 `command`（`re.search`）：
+
+| 配置 | 语义 |
+| --- | --- |
+| `deny_commands` | 命中任一正则即拒绝，优先于 `allow_commands`，且在 `ask` / `auto`（`--yolo`）/ `readonly` 所有模式下生效 |
+| `allow_commands` | 仅在 `ask` 模式下让命中的 `bash` 命令免确认；`readonly` 模式仍拒绝所有非只读工具 |
+
+- 策略在 `before_tool_call` hook 中执行，子 Agent 的工具调用共享同一 hook，因此同样受策略约束
+- 被拒绝时模型收到 `Tool call denied by policy: ...`，不会执行命令
+- 每次工具决策（包括只读放行、策略拒绝、用户确认/拒绝、`auto` 放行）追加一行 JSONL 到 `~/.mini-agent/audit.jsonl`（受 `MINI_HOME` 控制）
+
+```json
+{"ts":"2026-12-31T05:00:00+00:00","tool":"bash","decision":"deny","reason":"policy_deny","arguments":{"command":"rm -rf build"},"workspace":"/repo","detail":"rm\\s+-rf"}
+```
+
+- 字段：`ts`、`tool`、`decision`（`allow` / `deny`）、`reason`（`policy_deny` / `policy_allow` / `auto` / `auto_allow` / `user_approved` / `user_denied` / `readonly_tool` / `readonly_mode`）、`arguments`（字符串截断到 200 字符）、`workspace`、策略命中时的 `detail`
+- `audit_log = false` 可关闭审计；`mini eval` 默认不写审计日志
+- 审计写入失败不会阻断工具调用
 
 ## Skills、提示模板与项目信任
 
@@ -432,6 +461,7 @@ mini-agent/
 │       ├── context_window.py  # token 估算与压缩
 │       ├── mcp.py             # MCP stdio 客户端与工具适配
 │       ├── paths.py           # 会话/子 Agent/用户目录
+│       ├── policy.py          # 命令策略匹配与审计日志
 │       ├── render.py          # rich 渲染
 │       ├── resources.py       # Skills / 提示模板
 │       ├── session.py         # CodingSession 装配
