@@ -1,0 +1,35 @@
+[task]
+id = "remove-unused-function"
+prompt = "Remove the unused function legacy_helper from utils.py, then run the test suite to confirm every test still passes."
+max_turns = 8
+
+[files]
+"utils.py" = """
+def legacy_helper(value):
+    return value * 2
+
+
+def normalize(text):
+    return text.strip().lower()
+"""
+"test_utils.py" = """
+from utils import normalize
+
+
+def test_normalize():
+    assert normalize("  Hello ") == "hello"
+"""
+
+[[checks]]
+type = "file_not_contains"
+path = "utils.py"
+text = "legacy_helper"
+
+[[checks]]
+type = "file_contains"
+path = "utils.py"
+text = "def normalize"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"

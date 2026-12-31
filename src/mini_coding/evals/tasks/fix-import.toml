@@ -1,0 +1,25 @@
+[task]
+id = "fix-import"
+prompt = "Running `python main.py` fails because of a wrong import. Change the import line in main.py to `from pkg.helper import double` so the script prints 10, then verify by running it."
+max_turns = 6
+
+[files]
+"pkg/__init__.py" = ""
+"pkg/helper.py" = """
+def double(value):
+    return value * 2
+"""
+"main.py" = """
+from helpers import double
+
+print(double(5))
+"""
+
+[[checks]]
+type = "file_contains"
+path = "main.py"
+text = "from pkg.helper import double"
+
+[[checks]]
+type = "command_succeeds"
+command = "python main.py"

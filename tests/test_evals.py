@@ -49,7 +49,7 @@ def _factory(provider: FakeProvider) -> Any:
 def test_load_default_tasks() -> None:
     tasks = load_tasks(default_tasks_dir())
 
-    assert len(tasks) >= 7
+    assert len(tasks) >= 10
     ids = [task.id for task in tasks]
     assert len(ids) == len(set(ids))
     for task in tasks:
@@ -700,6 +700,63 @@ async def test_new_tasks_pass_with_expected_solutions() -> None:
     )
     fix_result = await run_task(tasks["fix-boundary-case"], fix_provider)
     assert fix_result.passed, fix_result.checks
+
+    remove_provider = FakeProvider(
+        script=[
+            [
+                _tool_call(
+                    "c1",
+                    "write",
+                    {
+                        "path": "utils.py",
+                        "content": "def normalize(text):\n    return text.strip().lower()\n",
+                    },
+                ),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+    remove_result = await run_task(tasks["remove-unused-function"], remove_provider)
+    assert remove_result.passed, remove_result.checks
+
+    greet_provider = FakeProvider(
+        script=[
+            [
+                _tool_call(
+                    "c1",
+                    "write",
+                    {
+                        "path": "greet.py",
+                        "content": 'def greet(name):\n    return f"Hello, {name}!"\n',
+                    },
+                ),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+    greet_result = await run_task(tasks["create-helper-module"], greet_provider)
+    assert greet_result.passed, greet_result.checks
+
+    import_provider = FakeProvider(
+        script=[
+            [
+                _tool_call(
+                    "c1",
+                    "write",
+                    {
+                        "path": "main.py",
+                        "content": "from pkg.helper import double\n\nprint(double(5))\n",
+                    },
+                ),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+    import_result = await run_task(tasks["fix-import"], import_provider)
+    assert import_result.passed, import_result.checks
 
 
 def test_cli_sessions_subcommand(

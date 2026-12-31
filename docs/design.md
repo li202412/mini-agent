@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.3.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.4.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 目标与非目标
 
@@ -27,7 +27,7 @@ mini_coding  ──▶  mini_ai  ──▶  mini_agent
 | --- | --- |
 | `mini_agent` | `messages`、`events`、`provider`（协议）、`provider_events`、`tools`（协议/注册表）、`tool_history`、`usage`、`cancel`、`loop`、`harness`、`session`（entries/tree/memory/jsonl/storage） |
 | `mini_ai` | `errors`、`env`、`http`、`retry`、`stream`、`openai_compatible`、`fake` |
-| `mini_coding` | `config`、`config_file`、`paths`、`session`（CodingSession）、`system_prompt`、`tools`、`approvals`、`context_window`、`resources`、`trust`、`subagent`、`mcp`、`commands`、`render`、`cli`、`evals` |
+| `mini_coding` | `config`、`config_file`、`paths`、`session`（CodingSession）、`system_prompt`、`tools`、`approvals`、`policy`、`history`、`context_window`、`resources`、`trust`、`subagent`、`mcp`、`commands`、`render`、`cli`、`evals` |
 
 `tests/test_architecture.py` 用 AST 断言：`mini_agent` 只 import 标准库；`mini_ai` 不 import `rich`/`mini_coding`；`mini_agent` 不 import `rich`/`httpx`/`mini_ai`/`mini_coding`。
 
@@ -100,7 +100,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 ### 8. 系统提示词与资源信任边界
 
-`build_system_prompt` 确定性拼装：base → Workspace/Platform → 工具约定 → AGENTS.md → Available skills → extra，空段落跳过。
+`build_system_prompt` 确定性拼装：base → Workspace/Platform/Shell → 工具约定 → AGENTS.md → Available skills → extra，空段落跳过。`Shell` 行来自 `tools.resolve_shell()`，Windows PowerShell 下额外注入语法提示（用 `;` 代替 `&&`）。
 
 用户级资源（`~/.mini-agent/AGENTS.md`、`skills/`、`prompts/`、`mcp.json`、`config.toml`）始终加载；项目级资源（`<workspace>/AGENTS.md`、`skills/`、`prompts/`、`.mcp.json`）只有工作区在 `trust.json` 中才加载。交互式启动发现项目资源且未信任时询问一次；非交互默认忽略并提示。trust 只是读取提示词/配置的授权，不是沙箱。
 
@@ -124,7 +124,8 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - 任务用 TOML 描述：`[task]`（id/prompt/max_turns）、`[files]`（seed 文件）、`[[checks]]`（`file_exists` / `file_contains` / `file_not_contains` / `command_succeeds`）
 - `run_task` 为每个任务创建独立临时工作区，写 seed 文件，用 `AgentHarness` + 默认编码工具 + `auto` 审批运行，统计 turns、usage、耗时、stop_reason，再执行检查项
 - `command_succeeds` 把开头的 `python` 替换为当前解释器（`sys.executable`），避免评测环境找不到 venv 的 python
-- 内置任务 7 个：修 off-by-one、创建配置、跨文件改名、修测试、跨文件新增函数、grep/glob 搜索报告、边界条件修复
+- 内置任务 10 个：修 off-by-one、创建配置、跨文件改名、修测试、跨文件新增函数、grep/glob 搜索报告、边界条件修复、删除未使用函数、按测试新建模块、修复跨包导入
+- 评测运行关闭审计日志（`audit_log=False`），避免临时工作区的工具调用污染用户 `audit.jsonl`
 - 报告：rich 表格 + 汇总行；`--json` 输出稳定结构；退出码 0/1/2
 - 基线对比：`--save PATH` 直接写入 `results_to_json` 数组；`load_results` 可逆还原 `EvalResult`（含 `Usage` 与 `CheckResult`），损坏 JSON / 缺字段抛 `ValueError`；`--compare PATH` 输出 `{task_id, change, baseline, current}` 数组（`change ∈ improved / regressed / same / new / missing`，baseline 独有任务追加 `missing`），表格列 `task / baseline / current / Δturns / Δtokens / Δtime / change` 并带汇总行
 
@@ -149,6 +150,28 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - `load_settings` 解析顺序统一为：显式参数（CLI）> 环境变量 > `config.toml` > 内置默认；`compaction_enabled` / `agents_md_enabled` 改为 `bool | None`，CLI 仅在显式指定 `--no-*` 时传 `False`，否则让配置文件生效
 - 测试通过 `tests/conftest.py` 的 autouse fixture 设置临时 `MINI_HOME`，避免本机 `~/.mini-agent` 的 `config.toml` / `mcp.json` / 会话 / 信任污染用例
 
+### 16. Windows shell 兼容
+
+- `resolve_shell()` 统一决定 `bash` 工具使用的 shell：Windows 优先 `pwsh`，其次 Windows PowerShell（`-NoLogo -NoProfile -NonInteractive -Command`），都没有时回退 `%COMSPEC% /d /c`；POSIX 固定 `/bin/sh -c`
+- PowerShell 脚本包装：开头重置 `$LASTEXITCODE` 并把 `[Console]::OutputEncoding` 设为 UTF-8；结尾根据 `$LASTEXITCODE` / `$?` 还原真实退出码；行首带引号的命令自动加 `&` 调用运算符
+- 工具描述与系统提示词都声明当前 shell 与平台，模型据此选择语法（例如 PowerShell 5.1 用 `;` 而不是 `&&`）
+- 输出解码优先 UTF-8，失败时回退到系统首选编码，避免中文 Windows 下乱码
+
+### 17. 命令策略与审计日志
+
+- `[policy]` 位于 `config.toml`，`deny_commands` / `allow_commands` 是 Python 正则数组，加载时逐个 `re.compile` 校验，非法正则报 `ConfigError`
+- 匹配对象是 `bash` 工具的 `command`（`re.search`）；`deny` 在所有审批模式（含 `--yolo`）生效且优先于 `allow`；`allow` 仅在 `ask` 模式免确认，不改变 `readonly` 语义
+- 策略与审计都实现在 `make_before_tool_call` 的 hook 里：审批顺序仍为 策略拒绝 → auto 放行 → 白名单放行 → approver；子 Agent 共享同一 hook，因此同样受约束
+- `AuditLog` 追加 JSONL 到 `$MINI_HOME/audit.jsonl`，记录 `ts/tool/decision/reason/arguments/workspace/detail`；参数值截断到 200 字符；写失败静默忽略，不阻断工具调用；`audit_log = false` 可关闭
+- 策略是防误操作的护栏，不是沙箱（`bash` 仍可执行任意未被正则命中的命令）
+
+### 18. REPL 多行输入与历史
+
+- 输入行尾为 `\` 时继续读取下一行（提示符 `... `），去掉续行反斜杠后用换行拼接；续行中留空或 EOF 结束本次输入
+- `ReplHistory` 将提交过的非空输入追加到 `$MINI_HOME/history.jsonl`（JSONL 字符串数组，最多 500 条，连续重复去重）
+- 环境提供 `readline` 时在 REPL 启动时把持久化历史同步进 readline（`clear_history` + `add_history`），从而支持上下键；没有 `readline` 的平台仍可用 `/history [count]` 查看历史
+- 多行输入只作用于 REPL 主提示，不影响运行期 steering / `/cancel` 的并发读取
+
 ## 错误处理约定
 
 - 工具业务错误（文件不存在、替换不唯一、命令非零退出、超时、MCP 错误）作为 `AgentToolResult(is_error=True)` 回传给模型
@@ -158,7 +181,8 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 ## 后续可以怎么演进
 
-1. **交互增强**：更完整的 follow_up 终端交互（API 已有队列）、多行输入与历史编辑
+1. **交互增强**：更完整的 follow_up 终端交互（API 已有队列）、历史搜索（Ctrl-R）与编辑体验
 2. **评测扩展**：批量对比不同模型 / 提示词 / 压缩策略，并沉淀真实模型基线
 3. **MCP 扩展**：resources / prompts 能力、按 Server 的并发与重试策略
 4. **配置增强**：项目级配置、配置热重载与 `mini config` 校验命令
+5. **发布**：在 PyPI 配置 trusted publishing 后通过 `publish.yml` 发版

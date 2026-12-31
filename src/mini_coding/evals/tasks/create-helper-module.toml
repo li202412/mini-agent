@@ -1,0 +1,26 @@
+[task]
+id = "create-helper-module"
+prompt = "Create greet.py with a function greet(name) that returns 'Hello, <name>!' so that test_greet.py passes. Run the tests to verify."
+max_turns = 8
+
+[files]
+"test_greet.py" = """
+from greet import greet
+
+
+def test_greet():
+    assert greet("mini") == "Hello, mini!"
+"""
+
+[[checks]]
+type = "file_exists"
+path = "greet.py"
+
+[[checks]]
+type = "file_contains"
+path = "greet.py"
+text = "def greet"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"

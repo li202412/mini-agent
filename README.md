@@ -31,8 +31,8 @@
 - **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源需信任
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离
-- **评测体系**：7 个内置 TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计，支持 `--save` 保存基线与 `--compare` 对比（表格 / JSON）
-- **可测试性**：219 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
+- **评测体系**：10 个内置 TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计，支持 `--save` 保存基线与 `--compare` 对比（表格 / JSON）
+- **可测试性**：255 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
 
 ## 架构
 
@@ -325,7 +325,7 @@ MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（�
 
 ## 评测
 
-内置 7 个任务（`src/mini_coding/evals/tasks/*.toml`）：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件。
+内置 10 个任务（`src/mini_coding/evals/tasks/*.toml`）：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件、删除未使用函数、按测试新建模块、修复跨包导入。
 
 ```bash
 uv run mini eval                                  # rich 表格 + 汇总
@@ -352,19 +352,22 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 3/4 passed  tokens=9436  time=18.10s
 ```
 
-真实模型实测（`deepseek-chat`，2026-12-31，内置 7 个任务）：
+真实模型实测（`deepseek-chat`，2026-12-31，内置 10 个任务）：
 
 | 任务 | 结果 | 轮数 | tokens | 耗时 |
 | --- | --- | --- | --- | --- |
-| `add-function-and-use` | passed | 4 | 5467 | 3.60s |
-| `create-config` | passed | 4 | 4915 | 2.50s |
-| `fix-boundary-case` | passed | 7 | 11762 | 7.17s |
-| `fix-failing-test` | passed | 7 | 11430 | 6.94s |
-| `fix-off-by-one` | passed | 4 | 5161 | 2.62s |
-| `rename-function` | passed | 6 | 8949 | 4.69s |
-| `search-and-report` | passed | 6 | 8021 | 3.80s |
+| `add-function-and-use` | passed | 5 | 6943 | 4.09s |
+| `create-config` | passed | 2 | 2364 | 1.22s |
+| `create-helper-module` | passed | 3 | 4051 | 2.99s |
+| `fix-boundary-case` | passed | 7 | 13234 | 8.71s |
+| `fix-failing-test` | passed | 5 | 6697 | 4.08s |
+| `fix-import` | passed | 4 | 5227 | 2.82s |
+| `fix-off-by-one` | passed | 4 | 5075 | 2.98s |
+| `remove-unused-function` | passed | 5 | 6877 | 4.07s |
+| `rename-function` | passed | 5 | 7186 | 4.76s |
+| `search-and-report` | passed | 6 | 9526 | 5.53s |
 
-7/7 passed，总计 55705 tokens、31.32s。可在配置好模型的终端用 `uv run mini eval` 重跑，并用 `--save` / `--compare` 对比。
+10/10 passed，总计 67180 tokens、41.25s。可在配置好模型的终端用 `uv run mini eval` 重跑，并用 `--save` / `--compare` 对比。
 
 任务文件格式：
 
@@ -429,6 +432,11 @@ uv build
 - [x] REPL 运行期 steering 与 `/cancel`
 - [x] `config.toml` 配置体系与 MCP 配置统一
 - [x] 评测扩展（7 任务）与基线保存 / 对比
+- [x] 真实模型 7 任务评测与 README 实测记录
+- [x] Windows shell 兼容（PowerShell 优先、cmd 回退、UTF-8 与退出码）
+- [x] 命令策略 / 白名单与审计日志
+- [x] REPL 多行输入与持久化历史
+- [x] 评测扩展至 10 任务与发布准备（LICENSE、元数据、PyPI trusted publishing）
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构
@@ -474,11 +482,14 @@ mini-agent/
 │       ├── system_prompt.py   # 系统提示词拼装
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
-│       └── evals/             # 评测：models / loader / runner / 7 个内置任务
-├── tests/                     # 219 个 pytest 用例
+│       └── evals/             # 评测：models / loader / runner / 10 个内置任务
+├── tests/                     # 255 个 pytest 用例
 │   └── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
 ├── docs/design.md             # 设计说明与取舍
-├── .github/workflows/ci.yml   # lint / format / mypy / pytest / uv build
+├── .github/workflows/
+│   ├── ci.yml                 # Ubuntu + Windows：lint / format / mypy / pytest / uv build
+│   └── publish.yml            # release 时构建并通过 PyPI trusted publishing 发布
+├── LICENSE                    # MIT
 ├── pyproject.toml
 └── README.md
 ```
