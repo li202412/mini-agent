@@ -5,10 +5,14 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.10.0] - 2027-01-01
 
 ### Added
 
+- Task-level eval session settings: `EvalTask.compaction_enabled` / `context_limit` / `compact_threshold` from TOML `[task]`, resolved as `EvalOptions` > task > default; `EvalOptions.compaction_enabled` is now `bool | None`.
+- `EvalResult.compactions` (count of `CompactionFinished` events) is serialized to eval JSON with backward-compatible loading (missing = 0); ablations report `mean_compactions` in tables and JSON.
+- New behaviour-checked task `long-session-compaction` (17 tasks total, 7 harder ones): eight ~5KB log parts read one per turn, matching ids written to `out_N.txt`; task-level `context_limit=4000` triggers mid-loop compaction at the default 0.8 threshold; offline reference solution asserts `compactions >= 1`.
+- Long-session evidence (`docs/ablation-long-session-deepseek.json`, 3 repeats each): baseline 2/3 passed with mean 3.3 compactions, 28,307 tokens, 10.7s, $0.0260 vs no-compaction 3/3, 157,459 tokens, 14.9s, $0.1314 (tokens ~1/5.6, cost ~1/5.1). Full 17-task baseline: 16/17, 80 turns, 145,844 tokens, 74.88s, $0.0452; the failure was `long-session-compaction` stopping early after one compaction. Known limitation recorded: the summary prompt can lose task details across compaction.
 - Final-turn wrap-up (spec: `docs/specs/0001-final-turn-wrap-up.md`): `AgentHarnessConfig.wrap_up_final_turn` (kernel default on), `Settings` / `config.toml` `wrap_up_final_turn`, `EvalOptions.wrap_up_final_turn`, `Variant.wrap_up_final_turn`. On the final allowed turn the loop sends `tools=[]` and appends a final-turn notice to the system prompt so the model summarises and ends with `completed` instead of exhausting `max_turns`; ignored tool calls keep the old safe behaviour.
 - `EvalOptions.max_turns` / `Variant.max_turns` budget override and ablation variants `no-wrap-up`, `tight-wrap-up`, `tight-no-wrap-up`.
 - Real evidence: default 16-task run with wrap-up scored 16/16 (76 turns, 136,581 tokens, 74.80s, $0.0425); `docs/ablation-wrap-up-deepseek.json` (normal budget: baseline 48/48 vs no-wrap-up 16/16, both 100%); `docs/ablation-wrapup-stress-deepseek.json` (`max_turns=3`: tight-wrap-up 6/16 vs tight-no-wrap-up 4/16, all `max_turns` failures removed, tokens −19.5%). Regenerated `docs/eval-baseline-deepseek-chat.json`.

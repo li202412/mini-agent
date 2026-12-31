@@ -47,6 +47,9 @@ class EvalTask:
     files: dict[str, str] = field(default_factory=dict)
     checks: tuple[EvalCheck, ...] = ()
     max_turns: int = 8
+    compaction_enabled: bool | None = None
+    context_limit: int | None = None
+    compact_threshold: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,3 +63,4 @@ class EvalResult:
     duration_seconds: float
     error: str | None = None
     cost_usd: float | None = None
+    compactions: int = 0

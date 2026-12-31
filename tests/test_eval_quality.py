@@ -13,15 +13,20 @@ Two invariants are pinned here:
 
 from __future__ import annotations
 
+import re
 import tempfile
+from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from mini_agent.messages import ToolCall
+from mini_agent.cancel import CancelToken
+from mini_agent.messages import Message, ToolCall
+from mini_agent.provider import ProviderRequest
 from mini_agent.provider_events import ProviderDone, ProviderEvent, TextDelta, ToolCallReady
 from mini_ai.fake import FakeProvider
+from mini_coding.context_window import SUMMARY_SYSTEM_PROMPT
 from mini_coding.evals import (
     EvalTask,
     check_workspace,
@@ -40,6 +45,7 @@ HARD_TASK_IDS = [
     "fix-config-precedence",
     "fix-retry-boundary",
     "parallel-independent-checks",
+    "long-session-compaction",
 ]
 
 
@@ -227,3 +233,71 @@ async def test_reference_solution_for_parallel_independent_checks() -> None:
 
     assert result.passed, result.checks
     assert result.duration_seconds < 4.0
+
+
+async def test_reference_solution_for_long_session_compaction() -> None:
+    task = TASKS_BY_ID["long-session-compaction"]
+    per_part = {
+        index: [
+            match.group(1)
+            for line in task.files[f"part_{index}.txt"].splitlines()
+            if "flag=yes" in line
+            for match in [re.search(r"id=(\S+)", line)]
+            if match
+        ]
+        for index in range(1, 9)
+    }
+
+    class SummaryAwareProvider(FakeProvider):
+        def __init__(self) -> None:
+            super().__init__(script=[])
+            self.summary_calls = 0
+
+        async def stream(
+            self,
+            messages: list[Message],
+            *,
+            system_prompt: str,
+            tools: list[dict[str, Any]],
+            cancel: CancelToken,
+            cache_key: str | None = None,
+        ) -> AsyncIterator[ProviderEvent]:
+            if system_prompt == SUMMARY_SYSTEM_PROMPT:
+                self.summary_calls += 1
+                yield TextDelta("Summary: keep appending ids to matches.txt.")
+                yield ProviderDone()
+                return
+            turn = len(self.requests)
+            self.requests.append(
+                ProviderRequest(
+                    messages=list(messages),
+                    system_prompt=system_prompt,
+                    tools=tools,
+                    cache_key=cache_key,
+                )
+            )
+            if turn < 16:
+                part = turn // 2 + 1
+                if turn % 2 == 0:
+                    yield _tool_call(f"r{turn}", "read", {"path": f"part_{part}.txt"})
+                else:
+                    yield _tool_call(
+                        f"w{turn}",
+                        "write",
+                        {
+                            "path": f"out_{part}.txt",
+                            "content": "\n".join(per_part[part]) + "\n",
+                        },
+                    )
+                yield ProviderDone()
+                return
+            yield TextDelta("done")
+            yield ProviderDone()
+
+    provider = SummaryAwareProvider()
+
+    result = await run_task(task, provider, timeout=60)
+
+    assert result.passed, result.checks
+    assert result.compactions >= 1
+    assert provider.summary_calls >= 1

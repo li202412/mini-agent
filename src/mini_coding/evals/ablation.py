@@ -80,6 +80,7 @@ class VariantSummary:
     mean_turns: float
     mean_tokens: float
     mean_duration_seconds: float
+    mean_compactions: float
     total_cost_usd: float | None
     failures: tuple[FailureRecord, ...]
 
@@ -137,6 +138,7 @@ def summarize_variant(variant: Variant, results: Sequence[EvalResult]) -> Varian
         mean_turns=statistics.fmean(result.turns for result in results),
         mean_tokens=statistics.fmean(result.usage.total for result in results),
         mean_duration_seconds=statistics.fmean(result.duration_seconds for result in results),
+        mean_compactions=statistics.fmean(result.compactions for result in results),
         total_cost_usd=sum(costs) if costs else None,
         failures=tuple(failures),
     )
@@ -228,6 +230,7 @@ def render_ablation_report(
     table.add_column("turns", justify="right")
     table.add_column("tokens", justify="right")
     table.add_column("time", justify="right")
+    table.add_column("comp", justify="right")
     table.add_column("cost", justify="right")
     for summary in summaries:
         std = f"±{summary.pass_rate_std * 100:.1f}pp" if summary.repeats > 1 else "-"
@@ -240,6 +243,7 @@ def render_ablation_report(
             f"{summary.mean_turns:.1f}",
             f"{summary.mean_tokens:.0f}",
             f"{summary.mean_duration_seconds:.1f}s",
+            f"{summary.mean_compactions:.1f}",
             cost,
         )
     target.print(table)
@@ -273,6 +277,7 @@ def ablation_to_json(summaries: Sequence[VariantSummary]) -> str:
             "mean_turns": round(summary.mean_turns, 3),
             "mean_tokens": round(summary.mean_tokens, 2),
             "mean_duration_seconds": round(summary.mean_duration_seconds, 3),
+            "mean_compactions": round(summary.mean_compactions, 3),
             "total_cost_usd": (
                 round(summary.total_cost_usd, 6) if summary.total_cost_usd is not None else None
             ),

@@ -1,0 +1,525 @@
+[task]
+id = "long-session-compaction"
+prompt = "The workspace contains eight log files part_1.txt ... part_8.txt. Process them IN ORDER, one part per turn: on each turn use the read tool once on the next part file (do not read several parts in one turn, and do not use bash/grep to dump the parts). For part_N.txt, write out_N.txt (use the write tool) containing the id (the token right after id=) of every line that contains flag=yes, one id per line, in the order they appear in that part. There are 25 matching lines in total across the eight parts. After part_8.txt, list the workspace files and confirm out_1.txt ... out_8.txt all exist; if any out_N.txt is missing, process the missing part before finishing."
+max_turns = 24
+compaction_enabled = true
+context_limit = 4000
+
+[files]
+"part_1.txt" = '''entry id=e1-01 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e1-02 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e1-03 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e1-04 flag=yes payload=echo foxtrot golf hotel india juliet alpha
+entry id=e1-05 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e1-06 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e1-07 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e1-08 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e1-09 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e1-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e1-11 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e1-12 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e1-13 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e1-14 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e1-15 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e1-16 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e1-17 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e1-18 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e1-19 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e1-20 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e1-21 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e1-22 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e1-23 flag=yes payload=delta echo foxtrot golf hotel india juliet
+entry id=e1-24 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e1-25 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e1-26 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e1-27 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e1-28 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e1-29 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e1-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e1-31 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e1-32 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e1-33 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e1-34 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e1-35 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e1-36 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e1-37 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e1-38 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e1-39 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e1-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e1-41 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e1-42 flag=yes payload=charlie delta echo foxtrot golf hotel india
+entry id=e1-43 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e1-44 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e1-45 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e1-46 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e1-47 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e1-48 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e1-49 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e1-50 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e1-51 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e1-52 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e1-53 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e1-54 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e1-55 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e1-56 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e1-57 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e1-58 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e1-59 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e1-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"part_2.txt" = '''entry id=e2-01 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-02 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-03 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-04 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-05 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-06 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-07 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-08 flag=yes payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-09 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-11 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-12 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-13 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-14 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-15 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-16 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-17 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-18 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-19 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-20 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-21 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-22 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-23 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-24 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-25 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-26 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-27 flag=yes payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-28 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-29 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-31 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-32 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-33 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-34 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-35 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-36 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-37 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-38 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-39 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-41 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-42 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-43 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-44 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-45 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-46 flag=yes payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-47 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-48 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-49 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-50 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-51 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-52 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-53 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-54 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-55 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e2-56 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e2-57 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e2-58 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e2-59 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e2-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"part_3.txt" = '''entry id=e3-01 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e3-02 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e3-03 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e3-04 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e3-05 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e3-06 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e3-07 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e3-08 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e3-09 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e3-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e3-11 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e3-12 flag=yes payload=golf hotel india juliet alpha bravo charlie
+entry id=e3-13 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e3-14 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e3-15 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e3-16 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e3-17 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e3-18 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e3-19 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e3-20 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e3-21 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e3-22 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e3-23 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e3-24 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e3-25 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e3-26 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e3-27 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e3-28 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e3-29 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e3-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e3-31 flag=yes payload=delta echo foxtrot golf hotel india juliet
+entry id=e3-32 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e3-33 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e3-34 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e3-35 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e3-36 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e3-37 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e3-38 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e3-39 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e3-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e3-41 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e3-42 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e3-43 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e3-44 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e3-45 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e3-46 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e3-47 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e3-48 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e3-49 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e3-50 flag=yes payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e3-51 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e3-52 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e3-53 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e3-54 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e3-55 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e3-56 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e3-57 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e3-58 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e3-59 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e3-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"part_4.txt" = '''entry id=e4-01 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-02 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-03 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-04 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-05 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-06 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-07 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-08 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-09 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-11 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-12 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-13 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-14 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-15 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-16 flag=yes payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-17 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-18 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-19 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-20 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-21 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-22 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-23 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-24 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-25 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-26 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-27 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-28 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-29 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-31 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-32 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-33 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-34 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-35 flag=yes payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-36 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-37 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-38 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-39 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-41 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-42 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-43 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-44 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-45 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-46 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-47 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-48 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-49 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-50 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-51 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-52 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-53 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-54 flag=yes payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-55 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e4-56 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e4-57 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e4-58 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e4-59 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e4-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"part_5.txt" = '''entry id=e5-01 flag=yes payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-02 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-03 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-04 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-05 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-06 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-07 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-08 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-09 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-11 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-12 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-13 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-14 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-15 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-16 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-17 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-18 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-19 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-20 flag=yes payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-21 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-22 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-23 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-24 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-25 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-26 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-27 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-28 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-29 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-31 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-32 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-33 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-34 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-35 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-36 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-37 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-38 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-39 flag=yes payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-41 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-42 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-43 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-44 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-45 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-46 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-47 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-48 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-49 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-50 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-51 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-52 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-53 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-54 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-55 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-56 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-57 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-58 flag=yes payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e5-59 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e5-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"part_6.txt" = '''entry id=e6-01 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-02 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-03 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-04 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-05 flag=yes payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-06 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-07 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-08 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-09 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-11 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-12 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-13 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-14 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-15 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-16 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-17 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-18 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-19 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-20 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-21 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-22 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-23 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-24 flag=yes payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-25 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-26 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-27 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-28 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-29 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-31 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-32 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-33 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-34 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-35 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-36 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-37 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-38 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-39 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-41 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-42 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-43 flag=yes payload=india juliet alpha bravo charlie delta echo
+entry id=e6-44 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-45 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-46 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-47 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-48 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-49 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-50 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-51 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-52 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-53 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-54 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-55 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e6-56 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e6-57 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e6-58 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e6-59 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e6-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"part_7.txt" = '''entry id=e7-01 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e7-02 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e7-03 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e7-04 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e7-05 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e7-06 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e7-07 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e7-08 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e7-09 flag=yes payload=delta echo foxtrot golf hotel india juliet
+entry id=e7-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e7-11 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e7-12 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e7-13 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e7-14 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e7-15 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e7-16 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e7-17 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e7-18 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e7-19 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e7-20 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e7-21 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e7-22 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e7-23 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e7-24 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e7-25 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e7-26 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e7-27 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e7-28 flag=yes payload=golf hotel india juliet alpha bravo charlie
+entry id=e7-29 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e7-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e7-31 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e7-32 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e7-33 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e7-34 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e7-35 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e7-36 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e7-37 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e7-38 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e7-39 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e7-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e7-41 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e7-42 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e7-43 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e7-44 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e7-45 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e7-46 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e7-47 flag=yes payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e7-48 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e7-49 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e7-50 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e7-51 flag=no payload=hotel india juliet alpha bravo charlie delta
+entry id=e7-52 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e7-53 flag=no payload=bravo charlie delta echo foxtrot golf hotel
+entry id=e7-54 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e7-55 flag=no payload=foxtrot golf hotel india juliet alpha bravo
+entry id=e7-56 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e7-57 flag=no payload=juliet alpha bravo charlie delta echo foxtrot
+entry id=e7-58 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e7-59 flag=no payload=delta echo foxtrot golf hotel india juliet
+entry id=e7-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"part_8.txt" = '''entry id=e8-01 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-02 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-03 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-04 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-05 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-06 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-07 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-08 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-09 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-10 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-11 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-12 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-13 flag=yes payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-14 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-15 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-16 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-17 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-18 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-19 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-20 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-21 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-22 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-23 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-24 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-25 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-26 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-27 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-28 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-29 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-30 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-31 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-32 flag=yes payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-33 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-34 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-35 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-36 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-37 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-38 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-39 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-40 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-41 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-42 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-43 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-44 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-45 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-46 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-47 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-48 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-49 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-50 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-51 flag=yes payload=india juliet alpha bravo charlie delta echo
+entry id=e8-52 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-53 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-54 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-55 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+entry id=e8-56 flag=no payload=india juliet alpha bravo charlie delta echo
+entry id=e8-57 flag=no payload=golf hotel india juliet alpha bravo charlie
+entry id=e8-58 flag=no payload=echo foxtrot golf hotel india juliet alpha
+entry id=e8-59 flag=no payload=charlie delta echo foxtrot golf hotel india
+entry id=e8-60 flag=no payload=alpha bravo charlie delta echo foxtrot golf
+'''
+"verify.py" = '''import pathlib
+import re
+
+total = 0
+for i in range(1, 9):
+    part = pathlib.Path(f"part_{i}.txt").read_text(encoding="utf-8")
+    expected = [
+        match.group(1)
+        for line in part.splitlines()
+        if "flag=yes" in line
+        for match in [re.search(r"id=(\S+)", line)]
+        if match
+    ]
+    total += len(expected)
+    out = pathlib.Path(f"out_{i}.txt")
+    assert out.is_file(), f"out_{i}.txt is missing"
+    raw = out.read_bytes()
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        text = raw.decode("utf-16")
+    else:
+        text = raw.decode("utf-8-sig", errors="replace")
+    got = [line.strip() for line in text.splitlines() if line.strip()]
+    assert got == expected, f"out_{i}.txt: expected {expected!r}, got {got!r}"
+assert total == 25, total
+'''
+
+[[checks]]
+type = "command_succeeds"
+command = "python verify.py"
