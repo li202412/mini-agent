@@ -492,10 +492,19 @@ def _matches_glob(relative: str, pattern: str) -> bool:
 
 
 def _iter_files(root: Path) -> Iterator[Path]:
+    """Yield regular files under ``root`` that resolve inside ``root``.
+
+    ``os.walk`` yields symlinked files (and hostile entries) verbatim, so every
+    candidate is resolved and checked against the workspace root before use.
+    """
+    resolved_root = root.resolve()
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(name for name in dirnames if name not in GREP_SKIP_DIRS)
         for filename in sorted(filenames):
-            yield Path(dirpath) / filename
+            path = Path(dirpath) / filename
+            if not path.resolve().is_relative_to(resolved_root):
+                continue
+            yield path
 
 
 def create_coding_tools() -> ToolRegistry:
