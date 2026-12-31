@@ -28,7 +28,7 @@
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离
 - **评测体系**：TOML 任务（seed 文件 + 检查项 + 命令检查），`mini eval` 输出 rich 表格或 `--json` 统计
-- **可测试性**：157 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
+- **可测试性**：158 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`
 
 ## 架构
 
@@ -275,6 +275,17 @@ uv run mini eval --tasks ./my-tasks --timeout 120
 3/4 passed  tokens=9436  time=18.10s
 ```
 
+真实模型实测（`deepseek-chat`，2026-12-31）：
+
+| 任务 | 结果 | 轮数 | tokens | 耗时 |
+| --- | --- | --- | --- | --- |
+| `create-config` | passed | 2 | 2296 | 1.35s |
+| `fix-failing-test` | passed | 7 | 11376 | 6.05s |
+| `fix-off-by-one` | passed | 4 | 4968 | 2.90s |
+| `rename-function` | passed | 5 | 7195 | 4.12s |
+
+4/4 passed，总计 25835 tokens、14.43s。
+
 任务文件格式：
 
 ```toml
@@ -376,7 +387,7 @@ mini-agent/
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
 │       └── evals/             # 评测：models / loader / runner / tasks/*.toml
-├── tests/                     # 157 个 pytest 用例
+├── tests/                     # 158 个 pytest 用例
 ├── docs/design.md             # 设计说明与取舍
 ├── .github/workflows/ci.yml   # lint / format / mypy / pytest / uv build
 ├── pyproject.toml
