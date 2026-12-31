@@ -1,7 +1,9 @@
+import io
 from pathlib import Path
 from typing import Any
 
 import pytest
+from rich.console import Console
 
 from mini_agent.messages import AssistantMessage, Message, UserMessage
 from mini_agent.provider_events import ProviderDone, TextDelta
@@ -26,7 +28,7 @@ async def _session(
 ) -> CodingSession:
     storage = JsonlSessionStorage.create(tmp_path / "chat.jsonl", metadata={})
     for message in messages or []:
-        storage.append(message)
+        storage.append_message(message)
     return await CodingSession.create(
         _settings(tmp_path, **settings_overrides), provider, storage=storage
     )
@@ -117,8 +119,9 @@ async def test_compact_command_rewrites_session(tmp_path: Path) -> None:
     assert "compacted context" in (result.output or "")
     assert session.storage is not None
     stored = JsonlSessionStorage.load(session.storage.path)
-    assert isinstance(stored.messages[0], UserMessage)
-    assert "short summary" in stored.messages[0].content
+    messages = stored.messages()
+    assert isinstance(messages[0], UserMessage)
+    assert "short summary" in messages[0].content
 
 
 async def test_compact_command_reports_nothing_to_compact(tmp_path: Path) -> None:
@@ -140,7 +143,7 @@ async def test_new_sessions_and_resume_commands(
     monkeypatch.setenv("MINI_HOME", str(home))
     first_path = sessions / "20260101-000000-aaaaaa.jsonl"
     storage = JsonlSessionStorage.create(first_path, metadata={})
-    storage.append(UserMessage(content="first"))
+    storage.append_message(UserMessage(content="first"))
     session = await CodingSession.create(_settings(tmp_path), FakeProvider(), storage=storage)
     commands = default_commands()
 
@@ -175,6 +178,54 @@ async def test_new_sessions_and_resume_commands(
     usage = await commands.dispatch(session, "/resume")
     assert usage is not None
     assert "usage:" in (usage.output or "")
+
+
+def _render(output: object) -> str:
+    buffer = io.StringIO()
+    Console(file=buffer, width=200).print(output)
+    return buffer.getvalue()
+
+
+async def test_tree_fork_and_label_commands(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("reply"), ProviderDone()]])
+    session = await _session(tmp_path, provider)
+    commands = default_commands()
+    _ = [event async for event in session.prompt("hi")]
+    assert session.storage is not None
+    entries = session.storage.entries
+    assert len(entries) == 2
+    user_entry = entries[0]
+
+    labeled = await commands.dispatch(session, f"/label {user_entry.id} start")
+    assert labeled is not None
+    assert "labeled" in (labeled.output or "")
+    assert session.storage.labels() == {user_entry.id: "start"}
+
+    tree_result = await commands.dispatch(session, "/tree")
+    assert tree_result is not None
+    tree_text = _render(tree_result.output)
+    assert "session" in tree_text
+    assert "user: hi" in tree_text
+    assert "assistant: reply" in tree_text
+    assert "[start]" in tree_text
+    assert "●" in tree_text
+
+    forked = await commands.dispatch(session, f"/fork {user_entry.id}")
+    assert forked is not None
+    assert "forked" in (forked.output or "")
+    assert session.harness.messages == [UserMessage(content="hi")]
+
+    missing = await commands.dispatch(session, "/fork zzzz")
+    assert missing is not None
+    assert "not found" in (missing.output or "")
+
+    usage = await commands.dispatch(session, "/fork")
+    assert usage is not None
+    assert "usage:" in (usage.output or "")
+
+    bad_label = await commands.dispatch(session, "/label onlyid")
+    assert bad_label is not None
+    assert "usage:" in (bad_label.output or "")
 
 
 async def test_exit_command_requests_shutdown(tmp_path: Path) -> None:

@@ -18,11 +18,11 @@ from mini_agent.messages import (
 )
 from mini_agent.provider_events import ProviderDone, TextDelta
 from mini_agent.session import JsonlSessionStorage
+from mini_agent.session.memory import SUMMARY_HEADER
 from mini_ai.fake import FakeProvider
 from mini_coding.cli import main
 from mini_coding.config import ConfigError, Settings, load_settings
 from mini_coding.context_window import (
-    SUMMARY_HEADER,
     SUMMARY_SYSTEM_PROMPT,
     CompactionError,
     compact_history,
@@ -42,7 +42,7 @@ def _settings(tmp_path: Path, **overrides: Any) -> Settings:
 def _storage_with(tmp_path: Path, messages: list[Message]) -> JsonlSessionStorage:
     storage = JsonlSessionStorage.create(tmp_path / "chat.jsonl", metadata={})
     for message in messages:
-        storage.append(message)
+        storage.append_message(message)
     return storage
 
 
@@ -253,7 +253,8 @@ def test_interactive_compact_command_rewrites_session(
     assert code == 0
     assert "compacted context" in out
     stored = JsonlSessionStorage.load(session_path)
-    assert len(stored.messages) == 2
-    assert isinstance(stored.messages[0], UserMessage)
-    assert "short summary" in stored.messages[0].content
+    messages = stored.messages()
+    assert len(messages) == 2
+    assert isinstance(messages[0], UserMessage)
+    assert "short summary" in messages[0].content
     assert provider.requests[1].system_prompt == SUMMARY_SYSTEM_PROMPT

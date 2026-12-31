@@ -256,6 +256,7 @@ async def test_coding_session_persists_repaired_history_when_closed_early(tmp_pa
     await stream.aclose()
 
     stored = JsonlSessionStorage.load(storage.path)
-    assert isinstance(stored.messages[-1], ToolResultMessage)
-    assert "interrupted" in stored.messages[-1].content
+    messages = stored.messages()
+    assert isinstance(messages[-1], ToolResultMessage)
+    assert "interrupted" in messages[-1].content
     await session.aclose()

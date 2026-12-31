@@ -2,12 +2,16 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from rich.console import RenderableType
+from rich.text import Text
+from rich.tree import Tree
+
 from mini_agent.provider import ProviderError
-from mini_agent.session import JsonlSessionStorage, SessionError
+from mini_agent.session import Entry, SessionError, children, path_to_entry
 from mini_coding import paths
 from mini_coding.context_window import CompactionError
 from mini_coding.session import CodingSession
@@ -17,7 +21,7 @@ from mini_coding.session import CodingSession
 class CommandResult:
     """Outcome of one slash command."""
 
-    output: str | None = None
+    output: str | RenderableType | None = None
     should_exit: bool = False
 
 
@@ -98,12 +102,8 @@ async def _compact(session: CodingSession, args: str) -> CommandResult:
 
 
 async def _new(session: CodingSession, args: str) -> CommandResult:
-    storage = JsonlSessionStorage.create(
-        paths.new_session_path(),
-        metadata={"model": session.model, "workspace": str(session.settings.workspace)},
-    )
-    session.use_storage(storage)
-    return CommandResult(output=f"[dim]new session: {storage.path}[/]")
+    path = session.new()
+    return CommandResult(output=f"[dim]new session: {path}[/]")
 
 
 async def _sessions(session: CodingSession, args: str) -> CommandResult:
@@ -136,17 +136,129 @@ async def _resume(session: CodingSession, args: str) -> CommandResult:
     if target is None:
         return CommandResult(output=f"[red]session not found:[/] {args}")
     try:
-        storage = JsonlSessionStorage.load(target)
+        session.resume(target)
     except SessionError as exc:
         return CommandResult(output=f"[red]error:[/] {exc}")
-    session.use_storage(storage)
     return CommandResult(
-        output=f"[dim]resumed {storage.path} ({len(storage.messages)} messages)[/]"
+        output=f"[dim]resumed {target} ({len(session.harness.messages)} messages)[/]"
     )
+
+
+async def _tree(session: CodingSession, args: str) -> CommandResult:
+    return CommandResult(output=_render_tree(session))
+
+
+async def _fork(session: CodingSession, args: str) -> CommandResult:
+    if session.storage is None:
+        return CommandResult(output="[dim]session persistence is disabled[/]")
+    if not args:
+        return CommandResult(output="usage: /fork <entry-id>")
+    entry_id = _resolve_entry(session.storage.entries, args)
+    if entry_id is None:
+        return CommandResult(output=f"[red]entry not found:[/] {args}")
+    try:
+        session.fork(entry_id)
+    except (KeyError, SessionError) as exc:
+        return CommandResult(output=f"[red]error:[/] {exc}")
+    return CommandResult(
+        output=f"[dim]forked to {entry_id} ({len(session.harness.messages)} messages)[/]"
+    )
+
+
+async def _label(session: CodingSession, args: str) -> CommandResult:
+    if session.storage is None:
+        return CommandResult(output="[dim]session persistence is disabled[/]")
+    parts = args.split(maxsplit=1)
+    if len(parts) != 2:
+        return CommandResult(output="usage: /label <entry-id> <text>")
+    entry_id = _resolve_entry(session.storage.entries, parts[0])
+    if entry_id is None:
+        return CommandResult(output=f"[red]entry not found:[/] {parts[0]}")
+    try:
+        session.label(entry_id, parts[1])
+    except (KeyError, SessionError) as exc:
+        return CommandResult(output=f"[red]error:[/] {exc}")
+    return CommandResult(output=f"[dim]labeled {entry_id}: {parts[1]}[/]")
 
 
 async def _exit(session: CodingSession, args: str) -> CommandResult:
     return CommandResult(should_exit=True)
+
+
+def _resolve_entry(entries: Sequence[Entry], token: str) -> str | None:
+    if not token:
+        return None
+    for entry in entries:
+        if entry.id == token:
+            return entry.id
+    matches = [entry.id for entry in entries if entry.id.startswith(token)]
+    return matches[0] if len(matches) == 1 else None
+
+
+def _describe_entry(entry: Entry) -> str:
+    payload = entry.payload
+    if entry.kind == "message":
+        raw = payload.get("message")
+        if not isinstance(raw, dict):
+            return "message"
+        role = str(raw.get("role", "message"))
+        calls = raw.get("tool_calls")
+        if isinstance(calls, list) and calls:
+            names = ", ".join(
+                str(call.get("name", "?")) for call in calls if isinstance(call, dict)
+            )
+            return f"{role}: {names}"
+        content = raw.get("content")
+        preview = " ".join(str(content).split())[:40] if isinstance(content, str) else ""
+        return f"{role}: {preview}" if preview else f"{role}: (empty)"
+    if entry.kind == "compaction":
+        summary = str(payload.get("summary", ""))[:40]
+        kept = payload.get("kept_count", 0)
+        return f"compaction: {summary} (kept {kept})"
+    if entry.kind == "label":
+        return f"label: {payload.get('text', '')}"
+    if entry.kind == "leaf":
+        return "leaf"
+    if entry.kind == "model_change":
+        return f"model: {payload.get('model', '')}"
+    return entry.kind
+
+
+def _render_tree(session: CodingSession) -> str | Tree:
+    if session.storage is None:
+        return "session persistence is disabled"
+    entries = session.storage.entries
+    if not entries:
+        return "(empty session)"
+    labels = session.storage.labels()
+    active_ids = {entry.id for entry in path_to_entry(entries, entries[-1].id)}
+    leaf_id = entries[-1].id
+    children_map = children(entries)
+    root = Tree("session")
+    visited: set[str] = set()
+
+    def add(entry: Entry, parent_node: Tree) -> None:
+        visited.add(entry.id)
+        marker = "● " if entry.id == leaf_id else ""
+        label = f"{marker}{entry.id} {_describe_entry(entry)}"
+        if entry.id in labels:
+            label += f" [{labels[entry.id]}]"
+        node = Tree(
+            Text(label),
+            style="bold green" if entry.id in active_ids else "dim",
+        )
+        parent_node.add(node)
+        for child in children_map.get(entry.id, []):
+            if child.id not in visited:
+                add(child, node)
+
+    for root_entry in children_map.get(None, []):
+        if root_entry.id not in visited:
+            add(root_entry, root)
+    for entry in entries:
+        if entry.id not in visited:
+            add(entry, root)
+    return root
 
 
 def _help_handler(registry: CommandRegistry) -> CommandHandler:
@@ -165,6 +277,9 @@ def default_commands() -> CommandRegistry:
     registry.register("/tools", _tools, help="list available tools")
     registry.register("/model", _model, help="show or switch the model: /model [name]")
     registry.register("/compact", _compact, help="summarize older messages to free context")
+    registry.register("/tree", _tree, help="show the session entry tree")
+    registry.register("/fork", _fork, help="switch to an earlier entry: /fork <entry-id>")
+    registry.register("/label", _label, help="label an entry: /label <entry-id> <text>")
     registry.register("/new", _new, help="start a new session")
     registry.register("/sessions", _sessions, help="list saved sessions")
     registry.register("/resume", _resume, help="switch to a saved session: /resume <id|number>")

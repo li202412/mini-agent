@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from rich.console import Console
 
@@ -17,10 +18,11 @@ from mini_agent.events import (
 from mini_agent.harness import AgentHarness, AgentHarnessConfig
 from mini_agent.messages import Message
 from mini_agent.provider import ModelProvider, ProviderError
-from mini_agent.session import JsonlSessionStorage
+from mini_agent.session import JsonlSessionStorage, SessionError
 from mini_agent.tool_history import repair_tool_history
 from mini_agent.tools import ToolRegistry
 from mini_agent.usage import Usage
+from mini_coding import paths
 from mini_coding.approvals import Approver, make_approver, make_before_tool_call
 from mini_coding.config import Settings
 from mini_coding.context_window import (
@@ -48,6 +50,19 @@ class UsageTracker:
     def record_turn(self, usage: Usage | None) -> None:
         self.turns += 1
         self.add(usage)
+
+
+def _repair_storage(storage: JsonlSessionStorage) -> None:
+    """Persist repairs for dangling tool calls found in stored messages."""
+    stored = storage.messages()
+    repaired = repair_tool_history(stored)
+    if repaired == stored:
+        return
+    if len(repaired) > len(stored) and repaired[: len(stored)] == stored:
+        for message in repaired[len(stored) :]:
+            storage.append_message(message)
+        return
+    storage.rewrite(repaired)
 
 
 class CodingSession:
@@ -86,10 +101,8 @@ class CodingSession:
         """Assemble a session from settings, provider, and optional storage."""
         history: list[Message] = []
         if storage is not None:
-            repaired = repair_tool_history(storage.messages)
-            if repaired != storage.messages:
-                storage.rewrite(repaired)
-            history = list(storage.messages)
+            _repair_storage(storage)
+            history = storage.messages()
         tools = create_coding_tools()
         resources = PromptResources(
             agents_md=discover_agents_md(settings.workspace) if settings.agents_md_enabled else "",
@@ -103,7 +116,7 @@ class CodingSession:
                 tools=tools,
                 workspace=settings.workspace,
                 max_turns=settings.max_turns,
-                on_message=storage.append if storage is not None else None,
+                on_message=storage.append_message if storage is not None else None,
                 before_tool_call=make_before_tool_call(approver, workspace=settings.workspace),
             ),
             messages=history,
@@ -122,17 +135,43 @@ class CodingSession:
         self.model = name
         if isinstance(getattr(self.provider, "model", None), str):
             self.provider.model = name  # type: ignore[attr-defined]
+        if self.storage is not None:
+            self.storage.append_entry("model_change", model=name)
 
     def use_storage(self, storage: JsonlSessionStorage | None) -> None:
         """Switch the active session storage and replay its messages."""
         if storage is not None:
-            repaired = repair_tool_history(storage.messages)
-            if repaired != storage.messages:
-                storage.rewrite(repaired)
+            _repair_storage(storage)
         self.storage = storage
-        self.harness.config.on_message = storage.append if storage is not None else None
-        self.harness.replace_messages(storage.messages if storage is not None else [])
+        self.harness.config.on_message = storage.append_message if storage is not None else None
+        self.harness.replace_messages(storage.messages() if storage is not None else [])
         self.tracker = UsageTracker()
+
+    def new(self) -> Path:
+        """Start a fresh session file and switch to it."""
+        storage = JsonlSessionStorage.create(
+            paths.new_session_path(),
+            metadata={"model": self.model, "workspace": str(self.settings.workspace)},
+        )
+        self.use_storage(storage)
+        return storage.path
+
+    def resume(self, path: Path) -> None:
+        """Load a saved session file and switch to it."""
+        self.use_storage(JsonlSessionStorage.load(path))
+
+    def fork(self, entry_id: str) -> None:
+        """Move the active leaf to an earlier entry and replay its messages."""
+        if self.storage is None:
+            raise SessionError("session persistence is disabled")
+        self.storage.fork(entry_id)
+        self.harness.replace_messages(self.storage.messages())
+
+    def label(self, entry_id: str, text: str) -> None:
+        """Attach a label to an entry without changing the conversation."""
+        if self.storage is None:
+            raise SessionError("session persistence is disabled")
+        self.storage.label(entry_id, text)
 
     async def prompt(self, text: str) -> AsyncIterator[AgentEvent]:
         """Compact when needed, then stream one prompt through the harness."""
@@ -196,8 +235,19 @@ class CodingSession:
     def repair(self) -> None:
         """Repair dangling tool calls in the history and persist any change."""
         self.harness.repair()
-        if self.storage is not None and self.storage.messages != self.harness.messages:
-            self.storage.rewrite(self.harness.messages)
+        if self.storage is None:
+            return
+        stored = self.storage.messages()
+        if stored == self.harness.messages:
+            return
+        if (
+            len(self.harness.messages) > len(stored)
+            and self.harness.messages[: len(stored)] == stored
+        ):
+            for message in self.harness.messages[len(stored) :]:
+                self.storage.append_message(message)
+            return
+        self.storage.rewrite(self.harness.messages)
 
     async def aclose(self) -> None:
         """Release long-lived resources owned by the session."""
@@ -205,4 +255,4 @@ class CodingSession:
     def _apply_compaction(self, result: CompactionResult) -> None:
         self.harness.replace_messages(result.messages)
         if self.storage is not None:
-            self.storage.rewrite(result.messages)
+            self.storage.append_compaction(result)

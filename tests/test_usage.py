@@ -81,8 +81,8 @@ async def test_coding_session_merges_compaction_usage_into_turn(tmp_path: Path) 
         ]
     )
     storage = JsonlSessionStorage.create(tmp_path / "chat.jsonl", metadata={})
-    storage.append(UserMessage(content="a" * 1000))
-    storage.append(AssistantMessage(content="b" * 1000))
+    storage.append_message(UserMessage(content="a" * 1000))
+    storage.append_message(AssistantMessage(content="b" * 1000))
     settings = Settings(
         api_key="test", workspace=tmp_path, context_limit=200, compact_keep_tokens=20
     )

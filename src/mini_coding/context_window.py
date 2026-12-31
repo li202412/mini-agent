@@ -16,6 +16,7 @@ from mini_agent.messages import (
 )
 from mini_agent.provider import ModelProvider
 from mini_agent.provider_events import ProviderDone, TextDelta
+from mini_agent.session.memory import summary_message
 from mini_agent.usage import Usage
 from mini_coding.config import Settings
 
@@ -24,8 +25,6 @@ You summarize a coding-agent conversation so the agent can keep working with les
 Capture, in concise bullet points: the user's goals and constraints, decisions made, files \
 read or changed and the key facts about them, commands run and their outcomes, and any \
 unfinished tasks. Do not invent details and do not call tools. Output only the summary."""
-
-SUMMARY_HEADER = "[Summary of earlier conversation]\n"
 
 
 class CompactionError(RuntimeError):
@@ -107,10 +106,6 @@ def needs_compaction(
     prompt = settings.system_prompt if system_prompt is None else system_prompt
     total = estimate_context_tokens(messages, system_prompt=prompt, tools=tools)
     return total >= settings.trigger_tokens
-
-
-def summary_message(summary: str) -> UserMessage:
-    return UserMessage(content=f"{SUMMARY_HEADER}{summary.strip()}")
 
 
 @dataclass(frozen=True, slots=True)

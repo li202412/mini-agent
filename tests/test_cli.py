@@ -46,7 +46,7 @@ def test_one_shot_persists_and_resumes_session(
     capsys.readouterr()
 
     stored = JsonlSessionStorage.load(session_path)
-    assert [type(message).__name__ for message in stored.messages] == [
+    assert [type(message).__name__ for message in stored.messages()] == [
         "UserMessage",
         "AssistantMessage",
     ]

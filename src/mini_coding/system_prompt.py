@@ -27,10 +27,13 @@ class PromptResources:
     extra: tuple[str, ...] = ()
 
 
-def discover_agents_md(workspace: Path) -> str:
-    """Collect AGENTS.md guidance from the user config dir and the workspace."""
+def discover_agents_md(workspace: Path, *, include_project: bool = True) -> str:
+    """Collect AGENTS.md guidance; user-level is always read, project only when trusted."""
+    candidates = [paths.mini_home() / "AGENTS.md"]
+    if include_project:
+        candidates.append(Path(workspace) / "AGENTS.md")
     sections: list[str] = []
-    for candidate in (paths.mini_home() / "AGENTS.md", Path(workspace) / "AGENTS.md"):
+    for candidate in candidates:
         if not candidate.is_file():
             continue
         text = candidate.read_text(encoding="utf-8", errors="replace").strip()
