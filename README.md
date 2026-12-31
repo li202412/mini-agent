@@ -390,26 +390,27 @@ MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（�
 
 ## Docker 沙箱验证记录
 
-以下为 2026-12-31 在本机 Docker 29.8.0（Linux 引擎）上对真实容器的验证结果。本机无法直连 Docker Hub 拉取默认镜像，因此用本地已有镜像覆盖 `sandbox_image = "mcr.microsoft.com/dotnet/runtime:10.0"`（Ubuntu 24.04，含 `/bin/sh`、`bash`、`sleep`）；默认镜像 `python:3.12-alpine` 的拉取与运行待可访问 Docker Hub 的环境补验。
+2026-12-31 在本机 Docker 29.8.0（Linux 引擎）上对真实容器验证。本机直连 Docker Hub 超时，通过镜像源 `docker.m.daocloud.io/library/python:3.12-alpine` 拉取后 `docker tag` 为默认镜像 `python:3.12-alpine`（同一上游镜像，digest `sha256:3ed2b2d6f92e4b4fce1ae0ea0e6759f05799626387ec288962e947565ab7d3dc`，`Python 3.12.16`）。
 
 | 验证项 | 实测结果 |
 | --- | --- |
-| 容器内写工作区 | `printf data > inside.txt` 成功，宿主机工作区读到 `data` |
-| 资源限额生效 | cgroup v2：`memory.max=536870912`（512m）、`pids.max=256`、`cpu.max=100000 100000`（1 核） |
-| 网络隔离 | `/sys/class/net` 仅 `lo`；`bash -c 'echo > /dev/tcp/1.1.1.1/53'` 被拒 |
+| 默认镜像集成测试 | `MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py` → **4 passed in 6.21s** |
+| 容器写工作区 | 容器内 `printf data > inside.txt` 成功，宿主机读到 `data` |
+| 资源限额 | cgroup v2：`memory.max=536870912`（512m）、`pids.max=256`、`cpu.max=100000 100000`（1 核） |
+| 网络隔离 | `/sys/class/net` 仅 `lo`；容器内 `socket.connect(("1.1.1.1", 53))` 抛 `OSError` 被拒 |
 | 退出码透传 | `exit 7` → `exit_code=7` |
-| 超时回收 | `sleep 30` 配 `timeout=2`，2.7s 返回 `timed_out=True`，`docker ps -a` 无 `mini-sandbox-*` 残留 |
-| 取消回收 | 运行 1.5s 后取消任务，2.0s 内回收，无残留容器 |
-| `mini doctor` | `sandbox: ok docker image=mcr.microsoft.com/dotnet/runtime:10.0` |
-| 真实模型 + 沙箱 | deepseek-chat 3 轮：`write hello.sh`（宿主机）→ 容器内 `sh hello.sh` → 输出 `hello-from-sandbox`，TTFT/速度/成本正常显示 |
+| 超时 / 取消回收 | `sleep 30` + `timeout=2` 在 2.7s 回收；取消在 2.0s 回收；`docker ps -a` 无 `mini-sandbox-*` 残留 |
+| `mini doctor` | `sandbox: ok docker image=python:3.12-alpine` |
+| 真实模型 + 默认镜像 | deepseek-chat 3 轮：`write hello.py`（宿主机）→ 容器内 `python hello.py` → 输出 `hello from python sandbox`，TTFT/速度/成本正常显示，无残留容器 |
 
-可复现的集成测试（默认跳过，不影响离线门禁）：
+可复现：
 
 ```bash
-MINI_TEST_DOCKER=1 MINI_TEST_DOCKER_IMAGE=mcr.microsoft.com/dotnet/runtime:10.0 \
-  uv run pytest -q tests/test_docker_integration.py
-# 4 passed in 5.87s
+MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py
+# 4 passed in 6.21s（默认 python:3.12-alpine；可用 MINI_TEST_DOCKER_IMAGE 覆盖镜像）
 ```
+
+注：资源限额、超时/取消与退出码探针另在本地 `mcr.microsoft.com/dotnet/runtime:10.0`（Ubuntu 24.04）上交叉验证过，结果一致。
 
 ## 评测
 

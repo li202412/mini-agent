@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `tests/test_docker_integration.py`: opt-in real-container tests (skipped unless `MINI_TEST_DOCKER=1`; override the image with `MINI_TEST_DOCKER_IMAGE`) covering workspace writes, cgroup limits, network isolation, exit-code propagation, and timeout/cancel container cleanup.
-- README/README.en Docker sandbox verification record and `docs/design.md` notes from a real Docker 29.8.0 run (local Ubuntu image override; default `python:3.12-alpine` pull still unverified on restricted networks).
+- README/README.en Docker sandbox verification record and `docs/design.md` notes from a real Docker 29.8.0 run, including the default `python:3.12-alpine` image (pulled through a registry mirror after direct Docker Hub access timed out; `Python 3.12.16`): 4 integration tests in 6.21s, cgroup v2 limits, loopback-only network, timeout/cancel reaping with no leftovers, and a real deepseek-chat task running `python hello.py` inside the container.
 
 ## [0.8.0] - 2026-12-31
 
