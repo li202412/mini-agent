@@ -14,7 +14,7 @@
 | 可核对的数字 | 证据 |
 | --- | --- |
 | **461 个测试通过、覆盖率 94.0%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
-| **3 个 OS × 2 个 Python 版本**（3.12 / 3.13）矩阵全绿 | `.github/workflows/ci.yml` |
+| **3 个 OS 上同时跑 Python 3.12 与 3.13**（`test` + `test-py313` 两个 job）全绿 | `.github/workflows/ci.yml` |
 | **13 个真实模型评测任务**：deepseek-chat 实测 **13/13**（63 轮、98.6k tokens、93.3s、约 **$0.03**） | [`docs/eval-baseline-deepseek-chat.json`](docs/eval-baseline-deepseek-chat.json) |
 | **三层包单向依赖**：`mini_coding → mini_ai → mini_agent`，内核零第三方依赖，AST 测试守护 | `tests/test_architecture.py` |
 | **安全边界有回归测试**：路径穿越 / symlink 逃逸 / 命令策略 / 审计脱敏；可选 Docker 沙箱后端 | `tests/test_path_safety.py`、`src/mini_coding/sandbox.py` |
@@ -62,7 +62,7 @@
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离；配置解析失败有 warning，错误信息附带 stderr 尾部
 - **评测体系**：13 个内置 TOML 任务（10 个核心任务 + 3 个跨文件难题），`mini eval` 输出 rich 表格或 `--json`（含 tokens、耗时、`cost_usd`），支持 `--save` 基线与 `--compare` 对比；评测集带元测试：种子必失败、参考解必通过（离线 `FakeProvider` 可复现）；仓库附带 `deepseek-chat` 实测基线（13/13）
 - **可测试性**：461 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`，另有真实 CLI 子进程 E2E（本地 mock SSE Server）、symlink 逃逸回归、上下文恢复与事件契约测试；覆盖率门槛 90%，mypy 严格检查 `src` 与 `tests`
-- **工程治理**：`Makefile`（`make gate`）、pre-commit、GitHub Actions CI（Ubuntu / Windows / macOS × Python 3.12 / 3.13 + 版本一致性 + wheel smoke + actionlint）、Security workflow（bandit / pip-audit / gitleaks）、CODE_OF_CONDUCT / CODEOWNERS、双语文档
+- **工程治理**：`Makefile`（`make gate`）、pre-commit、GitHub Actions CI（`test`：Ubuntu / Windows / macOS × Python 3.12；`test-py313`：三平台 Python 3.13；再加版本一致性 + wheel smoke + actionlint）、Security workflow（bandit / pip-audit / gitleaks）、CODE_OF_CONDUCT / CODEOWNERS、双语文档
 
 </details>
 
@@ -520,7 +520,7 @@ uv build
 make gate
 ```
 
-测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server，`tests/test_e2e.py` 用真实 CLI 子进程 + 本地 mock SSE Server，`tests/test_path_safety.py` 覆盖 symlink 逃逸边界，`tests/test_eval_quality.py` 守护评测集本身的有效性，`tests/test_sandbox.py`、`tests/test_context_recovery.py`、`tests/test_observability.py`、`tests/test_event_contract.py` 分别钉住沙箱后端参数与回收、锚定核算与溢出恢复、计时/定价/缓存亲和、事件与消息线格式契约。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 90%；CI 在 Ubuntu / Windows / macOS × Python 3.12 / 3.13 上运行。
+测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server，`tests/test_e2e.py` 用真实 CLI 子进程 + 本地 mock SSE Server，`tests/test_path_safety.py` 覆盖 symlink 逃逸边界，`tests/test_eval_quality.py` 守护评测集本身的有效性，`tests/test_sandbox.py`、`tests/test_context_recovery.py`、`tests/test_observability.py`、`tests/test_event_contract.py` 分别钉住沙箱后端参数与回收、锚定核算与溢出恢复、计时/定价/缓存亲和、事件与消息线格式契约。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 90%；CI 在 Ubuntu / Windows / macOS 上用 Python 3.12 跑完整门禁，并在三平台用 Python 3.13 跑 lint / format / mypy / pytest。
 
 可选安装 pre-commit（提交时运行 ruff/mypy，推送前运行 pytest）：
 
@@ -651,7 +651,7 @@ mini-agent/
 │   ├── PULL_REQUEST_TEMPLATE.md
 │   ├── dependabot.yml         # uv 与 github-actions 每周更新
 │   └── workflows/
-│       ├── ci.yml             # Ubuntu / Windows / macOS × Python 3.12 / 3.13：版本一致性 / lint / format / mypy / pytest + 覆盖率 / build / wheel smoke / actionlint
+│       ├── ci.yml             # test（3 OS × Python 3.12，完整门禁 + 覆盖率 + wheel smoke）+ test-py313（3 OS × Python 3.13）+ workflow-lint
 │       ├── security.yml       # bandit / pip-audit / gitleaks（push、PR、每周、手动）
 │       └── publish.yml        # release 时校验 tag + pyproject + __version__ 并发布到 PyPI
 ├── .pre-commit-config.yaml

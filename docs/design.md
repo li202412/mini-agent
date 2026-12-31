@@ -234,7 +234,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
   - 参数化元测试：13 个内置任务在种子工作区上都必须至少有一个检查项失败，防止平凡任务虚高通过率
   - 3 个跨文件难题（TTL 边界根因、CLI 新增 flag、解除循环导入）只做行为级检查（测试套件 + CLI 实际输出/退出码），不绑定实现文本；各配一份 `FakeProvider` 脚本化参考解，离线跑通完整循环
   - 真实模型基线重跑：`deepseek-chat` 12/13，唯一失败 `fix-boundary-case` 是「检查全过但 8 轮 max_turns 耗尽」，如实保留在 README 与基线 JSON 中，说明评测同时度量「做对」与「及时收尾」
-- **Python 3.13**：CI 矩阵扩为 3 OS × 3.12 / 3.13；本地用 uv 隔离环境验证 3.13 下 387 passed, 9 skipped
+- **Python 3.13**：CI 在保留 `test (os)` 这三个必需检查名的前提下，新增 `test-py313` job 在 Ubuntu / Windows / macOS 上跑 3.13（仓库 ruleset 要求 `test (ubuntu-latest)` / `test (windows-latest)` / `test (macos-latest)` / `workflow-lint` / `scan` 这几个固定 context，所以不能把 3.13 塞进同一个 matrix 改名）；本地用 uv 隔离环境验证 3.13 下 387 passed, 9 skipped
 - **可复现演示**：`scripts/render_demo.py` 启动本地 mock SSE 模型并运行真实 CLI 子进程，把转录文本渲染为 `docs/demo.svg`，不依赖网络与 API Key
 
 ### 24. 0.8.0 借鉴 tau 的深化：沙箱、锚定核算、可观测性

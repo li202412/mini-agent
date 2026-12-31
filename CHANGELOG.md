@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- CI keeps the required `test (os)` job names stable for the repository ruleset and adds a `test-py313` job covering Python 3.13 on Ubuntu, Windows, and macOS.
 - `BashTool` now delegates process execution to an `ExecBackend` (`LocalBackend` by default); shell selection helpers moved to `mini_coding/sandbox.py` and remain re-exported from `mini_coding.tools`.
 - `mini doctor` check order is now `python`, `config`, `api_key`, `sandbox`, `workspace`, `trust`, `state`, `mcp`.
 
