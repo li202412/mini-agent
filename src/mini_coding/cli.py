@@ -310,9 +310,9 @@ async def _amain(
             workspace=args.cwd,
             max_turns=args.max_turns,
             context_limit=args.context_limit,
-            compaction_enabled=not args.no_compact,
+            compaction_enabled=False if args.no_compact else None,
             retry_max_attempts=1 if args.no_retry else None,
-            agents_md_enabled=not args.no_agents_md,
+            agents_md_enabled=False if args.no_agents_md else None,
             approval_mode=approval_mode,
             parallel_tool_calls=False if args.no_parallel_tools else None,
         )

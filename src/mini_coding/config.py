@@ -1,4 +1,4 @@
-"""Runtime configuration loaded from CLI flags and environment variables."""
+"""Runtime configuration loaded from CLI flags, environment variables, and config.toml."""
 
 from __future__ import annotations
 
@@ -10,6 +10,21 @@ from typing import cast
 
 from mini_ai.env import env_api_key, env_base_url, env_model
 from mini_coding.approvals import APPROVAL_MODES, ApprovalMode
+from mini_coding.config_file import ConfigError, load_config_file
+
+__all__ = [
+    "DEFAULT_BASE_URL",
+    "DEFAULT_COMPACT_THRESHOLD",
+    "DEFAULT_CONTEXT_LIMIT",
+    "DEFAULT_MAX_TURNS",
+    "DEFAULT_MODEL",
+    "DEFAULT_RETRY_MAX_ATTEMPTS",
+    "DEFAULT_SYSTEM_PROMPT",
+    "MIN_KEEP_TOKENS",
+    "ConfigError",
+    "Settings",
+    "load_settings",
+]
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
@@ -22,10 +37,6 @@ DEFAULT_SYSTEM_PROMPT = """\
 You are mini, a concise coding assistant working inside the user's project directory.
 Use the available tools to read, edit, and run code instead of guessing.
 Prefer small, focused changes and explain what you changed when you finish."""
-
-
-class ConfigError(ValueError):
-    """Raised when required configuration is missing or invalid."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,18 +102,22 @@ def load_settings(
     workspace: Path | None = None,
     max_turns: int | None = None,
     context_limit: int | None = None,
-    compaction_enabled: bool = True,
+    compaction_enabled: bool | None = None,
     retry_max_attempts: int | None = None,
-    agents_md_enabled: bool = True,
+    agents_md_enabled: bool | None = None,
     approval_mode: str | None = None,
     parallel_tool_calls: bool | None = None,
     env: Mapping[str, str] | None = None,
+    config_path: Path | None = None,
 ) -> Settings:
-    """Build settings from explicit values, falling back to environment variables."""
+    """Build settings from explicit values, env vars, then config.toml."""
     environment = os.environ if env is None else env
-    resolved_key = api_key or env_api_key(environment)
-    resolved_base = base_url or env_base_url(environment) or DEFAULT_BASE_URL
-    resolved_model = model or env_model(environment) or DEFAULT_MODEL
+    file_config = load_config_file(config_path)
+    resolved_key = api_key or env_api_key(environment) or file_config.api_key or ""
+    resolved_base = (
+        base_url or env_base_url(environment) or file_config.base_url or DEFAULT_BASE_URL
+    )
+    resolved_model = model or env_model(environment) or file_config.model or DEFAULT_MODEL
     resolved_limit = context_limit
     if resolved_limit is None:
         raw_limit = environment.get("MINI_CONTEXT_LIMIT")
@@ -111,25 +126,50 @@ def load_settings(
                 resolved_limit = int(raw_limit)
             except ValueError as exc:
                 raise ConfigError(f"invalid MINI_CONTEXT_LIMIT: {raw_limit!r}") from exc
+        elif file_config.context_limit is not None:
+            resolved_limit = file_config.context_limit
+    resolved_max_turns = max_turns if max_turns is not None else file_config.max_turns
+    resolved_compaction = compaction_enabled
+    if resolved_compaction is None:
+        resolved_compaction = (
+            file_config.compaction_enabled if file_config.compaction_enabled is not None else True
+        )
+    resolved_retries = (
+        retry_max_attempts if retry_max_attempts is not None else file_config.retry_max_attempts
+    )
+    resolved_agents_md = agents_md_enabled
+    if resolved_agents_md is None:
+        resolved_agents_md = file_config.agents_md if file_config.agents_md is not None else True
+    resolved_approval = (
+        approval_mode or environment.get("MINI_APPROVAL") or file_config.approval or "ask"
+    )
     resolved_parallel = parallel_tool_calls
     if resolved_parallel is None:
         env_parallel = _env_parallel_tools(environment)
-        resolved_parallel = env_parallel if env_parallel is not None else True
+        if env_parallel is not None:
+            resolved_parallel = env_parallel
+        elif file_config.parallel_tools is not None:
+            resolved_parallel = file_config.parallel_tools
+        else:
+            resolved_parallel = True
     return Settings(
         api_key=resolved_key,
         base_url=resolved_base,
         model=resolved_model,
         workspace=(workspace or Path.cwd()),
-        max_turns=max_turns if max_turns is not None else DEFAULT_MAX_TURNS,
+        max_turns=resolved_max_turns if resolved_max_turns is not None else DEFAULT_MAX_TURNS,
         context_limit=resolved_limit if resolved_limit is not None else DEFAULT_CONTEXT_LIMIT,
-        compaction_enabled=compaction_enabled,
+        compact_threshold=(
+            file_config.compact_threshold
+            if file_config.compact_threshold is not None
+            else DEFAULT_COMPACT_THRESHOLD
+        ),
+        compaction_enabled=resolved_compaction,
         retry_max_attempts=(
-            retry_max_attempts if retry_max_attempts is not None else DEFAULT_RETRY_MAX_ATTEMPTS
+            resolved_retries if resolved_retries is not None else DEFAULT_RETRY_MAX_ATTEMPTS
         ),
-        agents_md_enabled=agents_md_enabled,
-        approval_mode=cast(
-            ApprovalMode, approval_mode or environment.get("MINI_APPROVAL") or "ask"
-        ),
+        agents_md_enabled=resolved_agents_md,
+        approval_mode=cast(ApprovalMode, resolved_approval),
         parallel_tool_calls=resolved_parallel,
     )
 

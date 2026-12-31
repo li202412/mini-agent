@@ -15,6 +15,7 @@ from typing import Any
 from mini_agent import __version__
 from mini_agent.tools import AgentToolResult, ToolContext
 from mini_coding import paths
+from mini_coding.config_file import load_config_file
 
 MCP_PROTOCOL_VERSION = "2024-11-05"
 MCP_REQUEST_TIMEOUT = 30.0
@@ -36,6 +37,7 @@ class McpServerConfig:
     command: str
     args: tuple[str, ...] = ()
     env: dict[str, str] = field(default_factory=dict)
+    timeout_seconds: float = MCP_REQUEST_TIMEOUT
 
 
 def discover_mcp_servers(
@@ -43,13 +45,22 @@ def discover_mcp_servers(
     *,
     include_project: bool = True,
 ) -> dict[str, McpServerConfig]:
-    """Load MCP server configs from the user dir and, when trusted, the workspace."""
+    """Merge MCP configs: user mcp.json < user config.toml < trusted project .mcp.json."""
     configs: dict[str, McpServerConfig] = {}
-    files: list[Path] = [paths.mini_home() / "mcp.json"]
+    for name, config in _load_config_file(paths.mini_home() / "mcp.json").items():
+        configs[name] = config
+    file_config = load_config_file()
+    for name, spec in file_config.mcp_servers.items():
+        configs[name] = McpServerConfig(
+            name=spec.name,
+            command=spec.command,
+            args=spec.args,
+            env=dict(spec.env),
+            timeout_seconds=spec.timeout_seconds,
+        )
     if include_project:
-        files.append(Path(workspace) / MCP_CONFIG_FILENAME)
-    for config_path in files:
-        for name, config in _load_config_file(config_path).items():
+        project_path = Path(workspace) / MCP_CONFIG_FILENAME
+        for name, config in _load_config_file(project_path).items():
             configs[name] = config
     return {name: configs[name] for name in sorted(configs)}
 
@@ -79,16 +90,30 @@ def _load_config_file(path: Path) -> dict[str, McpServerConfig]:
             if isinstance(raw_env, dict)
             else {}
         )
-        result[name] = McpServerConfig(name=name, command=command, args=args, env=env)
+        raw_timeout = raw.get("timeout_seconds", MCP_REQUEST_TIMEOUT)
+        timeout = (
+            float(raw_timeout)
+            if isinstance(raw_timeout, (int, float))
+            and not isinstance(raw_timeout, bool)
+            and raw_timeout > 0
+            else MCP_REQUEST_TIMEOUT
+        )
+        result[name] = McpServerConfig(
+            name=name,
+            command=command,
+            args=args,
+            env=env,
+            timeout_seconds=timeout,
+        )
     return result
 
 
 class McpClient:
     """JSON-RPC 2.0 client speaking the newline-delimited MCP stdio transport."""
 
-    def __init__(self, config: McpServerConfig, *, timeout: float = MCP_REQUEST_TIMEOUT) -> None:
+    def __init__(self, config: McpServerConfig, *, timeout: float | None = None) -> None:
         self.config = config
-        self.timeout = timeout
+        self.timeout = config.timeout_seconds if timeout is None else timeout
         self._process: asyncio.subprocess.Process | None = None
         self._next_id = 0
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}

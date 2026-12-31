@@ -439,6 +439,25 @@ def test_repl_eof_during_run_finishes_cleanly(
     assert (tmp_path / "done.txt").read_text(encoding="utf-8") == "done"
 
 
+def test_invalid_config_file_reports_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home = tmp_path / "mini-home"
+    home.mkdir()
+    (home / "config.toml").write_text("unknown_key = 1\n", encoding="utf-8")
+
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path), "hi"],
+        provider_factory=_factory(FakeProvider()),
+    )
+    out = capsys.readouterr().out
+
+    assert code == 2
+    assert "error:" in out
+
+
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])

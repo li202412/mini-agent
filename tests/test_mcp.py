@@ -188,6 +188,95 @@ def test_discover_mcp_servers_ignores_invalid_files(
     assert discover_mcp_servers(tmp_path) == {}
 
 
+def test_discover_mcp_servers_merges_config_toml_and_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    (home / "mcp.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "shared": {"command": "json-shared"},
+                    "user": {"command": "user-cmd"},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    (home / "config.toml").write_text(
+        "\n".join(
+            [
+                "[mcp_servers.shared]",
+                'command = "toml-shared"',
+                "",
+                "[mcp_servers.toml_only]",
+                'command = "toml-cmd"',
+                'args = ["-t"]',
+                'env = { KEY = "VAL" }',
+                "timeout_seconds = 12.5",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    (workspace / ".mcp.json").write_text(
+        json.dumps(
+            {
+                "mcpServers": {
+                    "shared": {"command": "project-shared"},
+                    "project": {"command": "project-cmd", "timeout_seconds": 5},
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    user_only = discover_mcp_servers(workspace, include_project=False)
+    assert list(user_only) == ["shared", "toml_only", "user"]
+    assert user_only["shared"].command == "toml-shared"
+    assert user_only["user"].command == "user-cmd"
+    assert user_only["toml_only"].args == ("-t",)
+    assert user_only["toml_only"].env == {"KEY": "VAL"}
+    assert user_only["toml_only"].timeout_seconds == 12.5
+
+    trusted = discover_mcp_servers(workspace, include_project=True)
+    assert list(trusted) == ["project", "shared", "toml_only", "user"]
+    assert trusted["shared"].command == "project-shared"
+    assert trusted["project"].timeout_seconds == 5.0
+
+
+async def test_connect_mcp_tools_reads_config_toml(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    script = _write_server(tmp_path)
+    (home / "config.toml").write_text(
+        "\n".join(
+            [
+                "[mcp_servers.fake]",
+                f"command = '{sys.executable}'",
+                f"args = ['{script}']",
+                "timeout_seconds = 15",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    tools, clients = await connect_mcp_tools(tmp_path, include_project=False)
+    try:
+        assert [tool.name for tool in tools] == ["mcp__fake__echo", "mcp__fake__fail"]
+        assert len(clients) == 1
+        assert clients[0].timeout == 15.0
+    finally:
+        for client in clients:
+            await client.close()
+
+
 async def test_mcp_client_lists_and_calls_tools(tmp_path: Path) -> None:
     client = McpClient(_server_config(tmp_path))
     await client.start()
