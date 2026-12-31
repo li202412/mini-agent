@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -17,7 +18,6 @@ from rich.markup import escape
 from rich.table import Table
 
 from mini_agent.events import AgentError, AgentFinished, TurnFinished
-from mini_agent.harness import AgentHarness, AgentHarnessConfig
 from mini_agent.provider import ModelProvider
 from mini_agent.usage import Usage
 from mini_ai.pricing import ModelPrice, cost_for_usage
@@ -34,11 +34,21 @@ from mini_coding.evals.models import (
 )
 from mini_coding.paths import atomic_write_text
 from mini_coding.sandbox import terminate_process
-from mini_coding.system_prompt import PromptResources, build_system_prompt
-from mini_coding.tools import build_shell_command, create_coding_tools, resolve_shell
+from mini_coding.session import CodingSession
+from mini_coding.tools import build_shell_command, resolve_shell
 
 EVAL_MAX_OUTPUT_CHARS = 2000
 DETAIL_PREVIEW_CHARS = 120
+
+
+@dataclass(frozen=True, slots=True)
+class EvalOptions:
+    """Session settings applied to each eval run (used by ablation variants)."""
+
+    compaction_enabled: bool = False
+    parallel_tool_calls: bool = True
+    context_limit: int | None = None
+    compact_threshold: float | None = None
 
 
 async def run_task(
@@ -47,34 +57,45 @@ async def run_task(
     *,
     timeout: float | None = None,
     prices: Mapping[str, ModelPrice] | None = None,
+    options: EvalOptions | None = None,
 ) -> EvalResult:
-    """Run one task in a fresh temporary workspace and check its outcome."""
+    """Run one task in a fresh temporary workspace through CodinSession and check it.
+
+    Using ``CodingSession`` (with user resources and MCP disabled) means evals
+    exercise the same session assembly, approval policy, compaction and
+    overflow recovery as the shipped CLI instead of a bare harness.
+    """
+    run_options = options or EvalOptions()
     with tempfile.TemporaryDirectory(prefix=f"mini-eval-{task.id}-") as temp_dir:
         workspace = Path(temp_dir).resolve()
         _write_seed_files(workspace, task.files)
-        settings = Settings(
-            api_key="eval",
-            workspace=workspace,
-            max_turns=task.max_turns,
-            approval_mode="auto",
-            compaction_enabled=False,
-            audit_log=False,
-        )
-        harness = AgentHarness(
-            AgentHarnessConfig(
-                provider=provider,
-                system_prompt=build_system_prompt(settings, PromptResources()),
-                tools=create_coding_tools(),
-                workspace=workspace,
-                max_turns=task.max_turns,
-            )
+        settings_kwargs: dict[str, Any] = {
+            "api_key": "eval",
+            "workspace": workspace,
+            "max_turns": task.max_turns,
+            "approval_mode": "auto",
+            "compaction_enabled": run_options.compaction_enabled,
+            "parallel_tool_calls": run_options.parallel_tool_calls,
+            "audit_log": False,
+        }
+        if run_options.context_limit is not None:
+            settings_kwargs["context_limit"] = run_options.context_limit
+        if run_options.compact_threshold is not None:
+            settings_kwargs["compact_threshold"] = run_options.compact_threshold
+        settings = Settings(**settings_kwargs)
+        session = await CodingSession.create(
+            settings,
+            provider,
+            interactive=False,
+            load_resources=False,
+            enable_mcp=False,
         )
         started = time.perf_counter()
         stop_reason = "error"
         turns = 0
         usage = Usage()
         error: str | None = None
-        stream = harness.prompt(task.prompt)
+        stream = session.prompt(task.prompt)
         try:
             async with asyncio.timeout(timeout):
                 async for event in stream:
@@ -118,9 +139,13 @@ async def run_eval(
     *,
     timeout: float | None = None,
     prices: Mapping[str, ModelPrice] | None = None,
+    options: EvalOptions | None = None,
 ) -> list[EvalResult]:
     """Run tasks sequentially and return their results in order."""
-    return [await run_task(task, provider, timeout=timeout, prices=prices) for task in tasks]
+    return [
+        await run_task(task, provider, timeout=timeout, prices=prices, options=options)
+        for task in tasks
+    ]
 
 
 def render_report(results: Sequence[EvalResult], console: Console | None = None) -> None:

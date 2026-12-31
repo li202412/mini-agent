@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Evals now execute through `CodingSession` (`load_resources=False`, `enable_mcp=False`) instead of a bare `AgentHarness`, so tasks exercise the same tool assembly, approval policy, compaction and overflow recovery as the CLI; `CodingSession.create` gains `load_resources` and `enable_mcp` flags and `run_task`/`run_eval` accept `EvalOptions`.
+- Ablation and repeatability runner: `mini_coding/evals/ablation.py` (`Variant`, `run_ablation`, `summarize_variant`, report/JSON renderers) plus `scripts/run_ablation.py` with built-in variants `baseline`, `no-compaction`, `aggressive-compaction`, `sequential-tools`, `reasoner` and `name[:repeats]` syntax; `tests/test_ablation.py`.
+- Two more behaviour-checked tasks: `fix-config-precedence` and `fix-retry-boundary` (15 tasks total, 5 harder tasks with offline `FakeProvider` reference solutions).
+- Real ablation baseline `docs/ablation-deepseek-chat.json`: baseline 43/45 (95.6% ±6.3pp across 3 repeats), `reasoner` 12/15 (80%) at ~2.9× per-run cost, compaction/parallel variants within noise (documented as unmeasurable on the current task set).
+- Manual `Real-model evals` workflow (`.github/workflows/eval-real.yml`): `workflow_dispatch` for eval or ablation, skips with a notice when `DEEPSEEK_API_KEY` is not configured, uploads result artifacts.
+- Regenerated 15-task `docs/eval-baseline-deepseek-chat.json` (13/15 passed, 141,724 tokens, 76.86s, $0.0440; the two failures are `max_turns`).
+
 - `tests/test_docker_integration.py`: opt-in real-container tests (skipped unless `MINI_TEST_DOCKER=1`; override the image with `MINI_TEST_DOCKER_IMAGE`) covering workspace writes, cgroup limits, network isolation, exit-code propagation, and timeout/cancel container cleanup.
 - README/README.en Docker sandbox verification record and `docs/design.md` notes from a real Docker 29.8.0 run, including the default `python:3.12-alpine` image (pulled through a registry mirror after direct Docker Hub access timed out; `Python 3.12.16`): 4 integration tests in 6.21s, cgroup v2 limits, loopback-only network, timeout/cancel reaping with no leftovers, and a real deepseek-chat task running `python hello.py` inside the container.
 

@@ -1,0 +1,45 @@
+[task]
+id = "fix-config-precedence"
+prompt = "load_config should follow the documented precedence defaults < file values < env, but test_env_overrides_file fails. Fix config.py so the test suite passes and env always wins over file values."
+max_turns = 6
+
+[files]
+"config.py" = """
+DEFAULTS = {"host": "localhost", "port": 8000, "debug": False}
+
+
+def load_config(env, file_values=None):
+    \"\"\"Merge defaults < file_values < env (env wins).\"\"\"
+    merged = dict(DEFAULTS)
+    for key, value in env.items():
+        if key in DEFAULTS:
+            merged[key] = value
+    if file_values:
+        for key, value in file_values.items():
+            if key in DEFAULTS:
+                merged[key] = value
+    return merged
+"""
+"test_config.py" = """
+from config import load_config
+
+
+def test_defaults():
+    assert load_config({}) == {"host": "localhost", "port": 8000, "debug": False}
+
+
+def test_file_overrides_defaults():
+    assert load_config({}, {"port": 9000})["port"] == 9000
+
+
+def test_env_overrides_file():
+    assert load_config({"port": "7000"}, {"port": 9000})["port"] == "7000"
+"""
+
+[[checks]]
+type = "command_succeeds"
+command = "python -m pytest -q"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -c \"from config import load_config; assert load_config({'port': '7000'}, {'port': 9000})['port'] == '7000'; assert load_config({}, {'host': 'db'})['host'] == 'db'\""

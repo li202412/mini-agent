@@ -1,0 +1,121 @@
+[
+  {
+    "variant": "baseline",
+    "description": "shipped defaults (compaction on, parallel tools on)",
+    "task_count": 15,
+    "repeats": 3,
+    "runs": 45,
+    "passed": 43,
+    "pass_rate": 0.9556,
+    "repeat_pass_rates": [
+      1.0,
+      0.8667,
+      1.0
+    ],
+    "pass_rate_std": 0.0629,
+    "mean_turns": 5.267,
+    "mean_tokens": 9812.47,
+    "mean_duration_seconds": 5.718,
+    "total_cost_usd": 0.137621,
+    "failures": [
+      {
+        "task_id": "fix-cache-expiry",
+        "repeat": 2,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "fix-config-precedence",
+        "repeat": 2,
+        "reason": "stop_reason=max_turns"
+      }
+    ]
+  },
+  {
+    "variant": "no-compaction",
+    "description": "compaction disabled",
+    "task_count": 15,
+    "repeats": 1,
+    "runs": 15,
+    "passed": 15,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 4.867,
+    "mean_tokens": 8323.6,
+    "mean_duration_seconds": 4.791,
+    "total_cost_usd": 0.038401,
+    "failures": []
+  },
+  {
+    "variant": "aggressive-compaction",
+    "description": "1400-token context forces proactive compaction",
+    "task_count": 15,
+    "repeats": 1,
+    "runs": 15,
+    "passed": 15,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 4.8,
+    "mean_tokens": 8354.6,
+    "mean_duration_seconds": 4.763,
+    "total_cost_usd": 0.038869,
+    "failures": []
+  },
+  {
+    "variant": "sequential-tools",
+    "description": "tool calls run one at a time",
+    "task_count": 15,
+    "repeats": 1,
+    "runs": 15,
+    "passed": 15,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 4.8,
+    "mean_tokens": 8450.6,
+    "mean_duration_seconds": 5.013,
+    "total_cost_usd": 0.039474,
+    "failures": []
+  },
+  {
+    "variant": "reasoner",
+    "description": "same settings with deepseek-reasoner",
+    "task_count": 15,
+    "repeats": 1,
+    "runs": 15,
+    "passed": 12,
+    "pass_rate": 0.8,
+    "repeat_pass_rates": [
+      0.8
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 5.733,
+    "mean_tokens": 11227.33,
+    "mean_duration_seconds": 6.618,
+    "total_cost_usd": 0.109993,
+    "failures": [
+      {
+        "task_id": "break-import-cycle",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "fix-boundary-case",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      },
+      {
+        "task_id": "fix-config-precedence",
+        "repeat": 1,
+        "reason": "stop_reason=max_turns"
+      }
+    ]
+  }
+]

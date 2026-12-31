@@ -117,6 +117,8 @@ class CodingSession:
         storage: JsonlSessionStorage | None = None,
         interactive: bool = False,
         approver: Approver | None = None,
+        load_resources: bool = True,
+        enable_mcp: bool = True,
     ) -> CodingSession:
         """Assemble a session from settings, provider, and optional storage."""
         history: list[Message] = []
@@ -147,19 +149,28 @@ class CodingSession:
                 before_tool_call=before_tool_call,
             )
         )
-        trusted = TrustStore().is_trusted(settings.workspace)
-        mcp_tools, mcp_clients = await connect_mcp_tools(
-            settings.workspace, include_project=trusted
+        trusted = (
+            TrustStore().is_trusted(settings.workspace) if (load_resources or enable_mcp) else False
         )
-        for mcp_tool in mcp_tools:
-            tools.register(mcp_tool)
-        agents_md = (
-            discover_agents_md(settings.workspace, include_project=trusted)
-            if settings.agents_md_enabled
-            else ""
-        )
-        skills = discover_skills(settings.workspace, include_project=trusted)
-        prompts = discover_prompts(settings.workspace, include_project=trusted)
+        mcp_clients: list[McpClient] = []
+        if enable_mcp:
+            mcp_tools, mcp_clients = await connect_mcp_tools(
+                settings.workspace, include_project=trusted
+            )
+            for mcp_tool in mcp_tools:
+                tools.register(mcp_tool)
+        if load_resources:
+            agents_md = (
+                discover_agents_md(settings.workspace, include_project=trusted)
+                if settings.agents_md_enabled
+                else ""
+            )
+            skills = discover_skills(settings.workspace, include_project=trusted)
+            prompts = discover_prompts(settings.workspace, include_project=trusted)
+        else:
+            agents_md = ""
+            skills = []
+            prompts = []
         resources = PromptResources(
             agents_md=agents_md,
             skills=skill_index_entries(skills, settings.workspace),

@@ -12,6 +12,7 @@
 | 4 | append-only 会话树 | `id/parent_id` + 重放规则，分叉与压缩都只追加条目 | 关键取舍 5 | `tests/test_session_tree.py` |
 | 5 | 审批走 hook、安全分层 | 审批 / 命令策略 / 项目信任 / 脱敏 / 审计各管一层，并承认不是沙箱 | 关键取舍 7、8、17 | `tests/test_approvals.py`、`test_policy.py`、`test_path_safety.py` |
 | 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
+| 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`tests/test_ablation.py` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -245,8 +246,20 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **可观测性**：`ResponseTiming` 由 `run_agent_loop` 在 provider 流两侧用 monotonic 时钟测量（首段文本/思考/工具调用为 TTFT），挂在 `AssistantMessage.timing` 上（`compare=False` 保持既有相等语义），JSONL 序列化为可选字段；`Renderer` 输出 `ttft=/speed=/cost=`；`mini_ai/pricing.py` 内置少量参考单价与上下文窗口，`[pricing."<model>"]` 可覆盖，`cost_usd` 进入 eval JSON / 表格并向后兼容旧基线；`context_limit` 未配置时取目录值
 - **缓存亲和**：`AgentHarnessConfig.cache_key` 经 `run_agent_loop` 传进 `ModelProvider.stream(..., cache_key=)`，OpenAI 兼容客户端写入 `prompt_cache_key`（截断 64 字符）。`CodingSession` 把持久会话 id 作为 key（新会话/分叉新 id，恢复保留），压缩摘要与子 Agent 不传
 - **错误归因**：传输异常写成 `request failed (ConnectError): ...`，HTTP 错误带 reason phrase，流内 `error` 带 code；测试用 `MockTransport` 覆盖
-- **契约与规范**：`tests/test_event_contract.py` 钉住全部事件字段、默认值与消息线格式；根 `AGENTS.md` 写清三层边界、命令、测试/文档预期；真实模型基线重跑为 13/13（$0.0305），并如实记录上一轮 12/13 的 max_turns 波动
+- **契约与规范**：`tests/test_event_contract.py` 钉住全部事件字段、默认值与消息线格式；根 `AGENTS.md` 写清三层边界、命令、测试/文档预期；真实模型基线重跑为 13/13（$0.0305），并如实记录上一轮 12/13 的 max_turns 波动（随后扩到 15 任务后单次 13/15，见第 25 节）
 - **真实 Docker 验证**：本机 Docker 29.8.0 上实测（Docker Hub 直连超时，经镜像源拉取 `python:3.12-alpine` 并本地 tag，`Python 3.12.16`；另用本地 Ubuntu 镜像交叉验证一致）：容器写宿主机工作区可见；cgroup v2 读出 `memory.max=536870912`、`pids.max=256`、`cpu.max=100000 100000`；网络仅 `lo` 且 `/dev/tcp` 被拒；`exit 7` 透传；`sleep 30` 超时 2.7s 回收、取消 2.0s 回收且 `docker ps -a` 无 `mini-sandbox-*` 残留；真实模型 3 轮完成「写脚本→容器内 `sh` 执行」。默认镜像下可复现测试：`MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py`（4 passed in 6.21s）；真实模型 3 轮完成「写 `hello.py` → 容器内 `python hello.py` → 输出 `hello from python sandbox`」，`mini doctor` 报 `sandbox: ok docker image=python:3.12-alpine`。未覆盖：容器内 root 映射与不同宿主机卷权限差异、Docker daemon 被攻破的威胁模型
+
+### 25. 评测升级为决策证据（0.8.x）
+
+- **评测改走真实装配路径**：此前 `run_task` 直接构造裸 `AgentHarness`，与 CLI 的 `CodingSession` 差异很大（审批、工具装配、压缩、溢出恢复都不经过）。现在 `run_task` 用 `CodingSession.create(..., load_resources=False, enable_mcp=False)`：保留工具/审批/压缩/溢出恢复路径，同时隔离用户的 Skills、AGENTS.md 和 MCP 配置，保证评测可复现。`CodingSession.create` 为此新增 `load_resources` / `enable_mcp` 两个关键字参数
+- **`EvalOptions`**：每个任务的会话设置（`compaction_enabled`、`parallel_tool_calls`、`context_limit`、`compact_threshold`）可被消融变体覆盖；`mini eval` 行为不变（默认仍为 `compaction_enabled=False`）
+- **消融/重复性 runner**：`mini_coding/evals/ablation.py` 定义 `Variant`（配置 + 模型提示 + `repeats`）、`run_ablation`（变体×重复×任务，内置并发信号量，按任务创建并关闭 provider）、`summarize_variant`（通过率、每次重复通过率、总体标准差、轮数/tokens/耗时均值、总成本、失败原因）以及 rich 表格 / JSON 渲染；`scripts/run_ablation.py` 提供内置变体（`baseline`、`no-compaction`、`aggressive-compaction`、`sequential-tools`、`reasoner`）和 `name[:repeats]` 语法
+- **新增任务**：`fix-config-precedence`（多文件配置优先级 bug）与 `fix-retry-boundary`（1-based 重试边界 bug），共 15 个任务、5 个行为级难题，各有离线 `FakeProvider` 参考解
+- **真实消融结果（deepseek-chat，2026-12-31，15 任务，并发 4）**：
+  - baseline 重复 3 次：43/45 = 95.6% ±6.3pp（单次 15/15、13/15、15/15），失败全部是 `max_turns`；全量单次 13/15（`break-import-cycle`、`fix-boundary-case` 均 8 轮耗尽）——±6pp 波动下，单次全绿不能当结论
+  - `reasoner`：12/15 = 80%，tokens +36%，单次成本 $0.00733 vs $0.00256（≈2.9×）→ 当前任务集不配当默认模型
+  - `no-compaction` / `aggressive-compaction` / `sequential-tools` 与 baseline 差异均在噪声内：并非证明压缩/并行无效，而是当前评测测不到——任务是单 prompt 约 5 轮结束，主动压缩只在每次 `prompt()` 开始前检查、不在工具轮之间触发；任务也很少诱发并行工具调用。这份阴性结果被如实记录，并把「mid-loop 压缩钩子 + 更长多轮/并行诱发任务」列为下一步
+- **手动真实模型 workflow**：`.github/workflows/eval-real.yml`（`workflow_dispatch`，`mode=eval|ablation`；`DEEPSEEK_API_KEY` secret 缺失时输出 notice 并跳过，结果上传 artifact），保持离线 CI 不依赖密钥
 
 ## 错误处理约定
 
@@ -261,6 +274,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
 - 会话加密、全文搜索与导出尚未提供；计时是请求墙钟时间（TTFT 为流内首个输出到达），不含前端渲染耗时
+- 主动压缩只在每次 `CodingSession.prompt()` 开始前检查，单 prompt 内的多轮工具调用不会触发中途压缩（靠溢出恢复兜底）；当前 15 个任务很少诱发并行工具调用，因此压缩/并行消融在现有任务集上测不出差异
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
 - 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
 - token 估算按字符近似（有 Provider usage 锚点时只用于增量），不引入精确 tokenizer；成本按 `[pricing]` 参考单价估算而非账单级精确值
