@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
@@ -40,9 +41,34 @@ def new_subagent_session_path() -> Path:
     return subagents_dir() / f"{uuid4().hex[:8]}.jsonl"
 
 
+def atomic_write_text(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` atomically via a temp file and ``os.replace``."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+        os.replace(temp_name, path)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(temp_name)
+        raise
+
+
 def session_paths() -> list[Path]:
     """List saved session files, most recently modified first."""
     directory = sessions_dir()
+    if not directory.is_dir():
+        return []
+    return sorted(directory.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)
+
+
+def subagent_session_paths() -> list[Path]:
+    """List saved sub-agent session files, most recently modified first."""
+    directory = subagents_dir()
     if not directory.is_dir():
         return []
     return sorted(directory.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)
@@ -59,9 +85,10 @@ def latest_session_path() -> Path | None:
 
 
 def prune_sessions(keep: int = 20) -> list[Path]:
-    """Delete all but the ``keep`` most recently modified session files."""
+    """Delete old session files, keeping the newest ``keep`` in each session directory."""
     removed: list[Path] = []
-    for path in session_paths()[keep:]:
+    stale = session_paths()[keep:] + subagent_session_paths()[keep:]
+    for path in stale:
         with suppress(OSError):
             path.unlink()
             removed.append(path)

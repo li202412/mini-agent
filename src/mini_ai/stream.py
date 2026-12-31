@@ -17,6 +17,7 @@ from mini_agent.provider_events import (
 )
 from mini_agent.usage import Usage
 from mini_ai.errors import ProviderError
+from mini_ai.redact import redact_secrets
 
 
 def parse_sse_data(raw_line: str) -> str | None:
@@ -98,7 +99,7 @@ async def parse_stream(
             message = (
                 (error.get("message") or str(error)) if isinstance(error, dict) else str(error)
             )
-            raise ProviderError(f"stream error: {message}", retryable=False)
+            raise ProviderError(f"stream error: {redact_secrets(message)}", retryable=False)
         usage = parse_usage(chunk.get("usage")) or usage
         choices = chunk.get("choices")
         if not isinstance(choices, list) or not choices:

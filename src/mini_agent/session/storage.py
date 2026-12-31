@@ -65,7 +65,7 @@ class JsonlSessionStorage:
             session_id=uuid4().hex,
             created_at=_timestamp(),
         )
-        path.write_text(dump_record(meta) + "\n", encoding="utf-8")
+        _atomic_write_text(path, dump_record(meta) + "\n")
         return cls(path=path, metadata=meta)
 
     @classmethod
@@ -174,17 +174,23 @@ class JsonlSessionStorage:
     def _write_entries(self) -> None:
         lines = [dump_record(self.metadata)]
         lines.extend(dump_record(entry_record(entry)) for entry in self.entries)
-        descriptor, temp_name = tempfile.mkstemp(dir=self.path.parent, suffix=".tmp")
-        try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-                handle.write("\n".join(lines) + "\n")
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(temp_name, self.path)
-        except BaseException:
-            with suppress(OSError):
-                os.unlink(temp_name)
-            raise
+        _atomic_write_text(self.path, "\n".join(lines) + "\n")
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    descriptor, temp_name = tempfile.mkstemp(
+        dir=path.parent, prefix=f".{path.name}.", suffix=".tmp"
+    )
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp_name, path)
+    except BaseException:
+        with suppress(OSError):
+            os.unlink(temp_name)
+        raise
 
 
 def _new_entry_id() -> str:

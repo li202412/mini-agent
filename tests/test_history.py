@@ -36,6 +36,18 @@ def test_repl_history_trims_to_limit(tmp_path: Path) -> None:
     assert load_history(path, limit=2) == ["two", "three"]
 
 
+def test_repl_history_trims_to_byte_limit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(history_module, "MAX_HISTORY_BYTES", 60)
+    path = tmp_path / "history.jsonl"
+    history = ReplHistory(path)
+
+    for text in ("a" * 30, "b" * 30, "c" * 30):
+        history.add(text)
+
+    assert history.entries == ["c" * 30]
+    assert load_history(path) == ["c" * 30]
+
+
 def test_load_history_skips_malformed_lines(tmp_path: Path) -> None:
     path = tmp_path / "history.jsonl"
     path.write_text('"ok"\nnot json\n123\n"also ok"\n', encoding="utf-8")

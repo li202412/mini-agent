@@ -10,6 +10,7 @@ from typing import Any
 from mini_coding import paths
 
 MAX_HISTORY_ENTRIES = 500
+MAX_HISTORY_BYTES = 256_000
 
 
 def _load_readline() -> Any:
@@ -56,7 +57,12 @@ class ReplHistory:
         self.entries.append(cleaned)
         if len(self.entries) > self.limit:
             self.entries = self.entries[-self.limit :]
+        self._trim_to_byte_limit()
         self._save()
+
+    def _trim_to_byte_limit(self) -> None:
+        while len(self.entries) > 1 and _serialized_size(self.entries) > MAX_HISTORY_BYTES:
+            self.entries.pop(0)
 
     def sync_readline(self) -> None:
         """Replace readline's in-memory history with the persisted entries."""
@@ -69,7 +75,11 @@ class ReplHistory:
                 readline.add_history(entry)
 
     def _save(self) -> None:
+        body = "\n".join(json.dumps(entry, ensure_ascii=False) for entry in self.entries)
         with suppress(OSError):
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            body = "\n".join(json.dumps(entry, ensure_ascii=False) for entry in self.entries)
-            self.path.write_text(body + ("\n" if body else ""), encoding="utf-8")
+            paths.atomic_write_text(self.path, body + ("\n" if body else ""))
+
+
+def _serialized_size(entries: list[str]) -> int:
+    body = "\n".join(json.dumps(entry, ensure_ascii=False) for entry in entries)
+    return len((body + "\n").encode("utf-8"))

@@ -3,7 +3,7 @@ import json
 import logging
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from rich.console import Console
@@ -332,6 +332,35 @@ async def test_mcp_tool_adapter_returns_text_and_errors(tmp_path: Path) -> None:
         assert "unknown tool" in errored.content
     finally:
         await client.close()
+
+
+async def test_mcp_tool_truncates_large_output(tmp_path: Path) -> None:
+    class StubClient:
+        def __init__(self, text: str, *, is_error: bool = False) -> None:
+            self.text = text
+            self.is_error = is_error
+
+        async def call_tool(self, name: str, arguments: dict[str, Any]) -> dict[str, Any]:
+            return {"content": [{"type": "text", "text": self.text}], "isError": self.is_error}
+
+    ctx = ToolContext(workspace=tmp_path, cancel=CancelToken())
+    huge = "x" * 25_000 + "TAIL"
+    tool = McpTool(cast(McpClient, StubClient(huge)), "fake", {"name": "huge"})
+
+    result = await tool.run({}, ctx)
+
+    assert not result.is_error
+    assert len(result.content) < len(huge)
+    assert "chars truncated" in result.content
+    assert result.content.endswith("TAIL")
+
+    failing = McpTool(
+        cast(McpClient, StubClient("y" * 25_000 + "ERR", is_error=True)), "fake", {"name": "huge"}
+    )
+    errored = await failing.run({}, ctx)
+    assert errored.is_error
+    assert "chars truncated" in errored.content
+    assert errored.content.endswith("ERR")
 
 
 async def test_connect_mcp_tools_skips_failed_servers(

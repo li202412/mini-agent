@@ -1,5 +1,7 @@
+import os
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -41,6 +43,43 @@ async def test_read_rejects_binary_file(tmp_path: Path) -> None:
 
     assert result.is_error
     assert "binary file not supported" in result.content
+
+
+async def test_read_rejects_nul_after_first_chunk(tmp_path: Path) -> None:
+    (tmp_path / "late.bin").write_text("a" * 9000 + "\x00" + "tail", encoding="utf-8")
+
+    result = await ReadTool().run({"path": "late.bin"}, _ctx(tmp_path))
+
+    assert result.is_error
+    assert "binary file not supported" in result.content
+
+
+async def test_write_and_edit_keep_original_when_replace_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "file.txt"
+    target.write_text("original", encoding="utf-8")
+    original_replace = os.replace
+
+    def failing_replace(src: Any, dst: Any) -> None:
+        if Path(str(dst)) == target:
+            raise OSError("replace failed")
+        original_replace(src, dst)
+
+    monkeypatch.setattr(os, "replace", failing_replace)
+    ctx = _ctx(tmp_path)
+
+    with pytest.raises(OSError, match="replace failed"):
+        await WriteTool().run({"path": "file.txt", "content": "new"}, ctx)
+    assert target.read_text(encoding="utf-8") == "original"
+    assert [item.name for item in tmp_path.iterdir()] == ["file.txt"]
+
+    with pytest.raises(OSError, match="replace failed"):
+        await EditTool().run(
+            {"path": "file.txt", "old_string": "original", "new_string": "changed"}, ctx
+        )
+    assert target.read_text(encoding="utf-8") == "original"
+    assert [item.name for item in tmp_path.iterdir()] == ["file.txt"]
 
 
 async def test_read_rejects_path_outside_workspace(tmp_path: Path) -> None:

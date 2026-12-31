@@ -332,6 +332,97 @@ async def test_stream_raises_on_sse_error_field() -> None:
     assert not exc_info.value.retryable
 
 
+async def test_http_error_body_is_redacted() -> None:
+    body = '{"error":{"message":"bad api_key=secret123 sk-abcdefghijk Bearer abc.def"}}'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(400, text=body)
+
+    provider = _provider(httpx.MockTransport(handler))
+    with pytest.raises(ProviderError) as exc_info:
+        async for _ in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        ):
+            pass
+    message = str(exc_info.value)
+    assert "api_key=***" in message
+    assert "sk-***" in message
+    assert "Bearer ***" in message
+    assert "secret123" not in message
+
+
+async def test_sse_error_message_is_redacted() -> None:
+    body = 'data: {"error":{"message":"bad api_key=secret123"}}\n\ndata: [DONE]\n\n'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=body)
+
+    provider = _provider(httpx.MockTransport(handler))
+    with pytest.raises(ProviderError) as exc_info:
+        async for _ in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        ):
+            pass
+    assert "api_key=***" in str(exc_info.value)
+    assert "secret123" not in str(exc_info.value)
+
+
+async def test_stream_falls_back_without_stream_options() -> None:
+    payloads: list[dict[str, Any]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        payloads.append(json.loads(request.content))
+        if len(payloads) == 1:
+            return httpx.Response(400, text='{"error":{"message":"unknown field: stream_options"}}')
+        body = (
+            'data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\n'
+            "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, text=body)
+
+    provider = _provider(httpx.MockTransport(handler))
+    events = [
+        event
+        async for event in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        )
+    ]
+
+    assert [event for event in events if isinstance(event, TextDelta)] == [TextDelta("ok")]
+    assert isinstance(events[-1], ProviderDone)
+    assert len(payloads) == 2
+    assert "stream_options" in payloads[0]
+    assert "stream_options" not in payloads[1]
+
+
+async def test_stream_does_not_fallback_for_other_400() -> None:
+    calls: list[int] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(1)
+        return httpx.Response(400, text='{"error":{"message":"bad request"}}')
+
+    provider = _provider(httpx.MockTransport(handler))
+    with pytest.raises(ProviderError, match="bad request"):
+        async for _ in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        ):
+            pass
+    assert len(calls) == 1
+
+
 async def test_cancelled_token_stops_stream() -> None:
     cancel = CancelToken()
     cancel.cancel()

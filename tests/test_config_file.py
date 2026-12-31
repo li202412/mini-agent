@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Any
 
@@ -49,6 +50,25 @@ def _capture_factory(captured: list[Settings]) -> Any:
 def _clear_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for key in _ENV_KEYS:
         monkeypatch.delenv(key, raising=False)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX permission bits only")
+def test_permissive_config_file_logs_warning(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    import logging
+
+    path = _write_config(tmp_path, 'model = "m"\n')
+    os.chmod(path, 0o644)
+    caplog.set_level(logging.WARNING)
+
+    load_config_file(path)
+    assert any("readable by other users" in record.getMessage() for record in caplog.records)
+
+    caplog.clear()
+    os.chmod(path, 0o600)
+    load_config_file(path)
+    assert not caplog.records
 
 
 def test_missing_config_file_uses_defaults(tmp_path: Path) -> None:

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import logging
+import os
 import re
 import tomllib
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -14,6 +17,8 @@ from mini_coding.policy import CommandPolicy
 
 CONFIG_FILENAME = "config.toml"
 DEFAULT_MCP_TIMEOUT_SECONDS = 30.0
+
+logger = logging.getLogger(__name__)
 
 _KNOWN_KEYS = frozenset(
     {
@@ -82,6 +87,7 @@ def load_config_file(path: Path | None = None) -> FileConfig:
         return FileConfig()
     except OSError as exc:
         raise ConfigError(f"cannot read config file {config_path}: {exc}") from exc
+    _warn_if_permissive(config_path)
     try:
         data = tomllib.loads(text)
     except tomllib.TOMLDecodeError as exc:
@@ -107,6 +113,18 @@ def load_config_file(path: Path | None = None) -> FileConfig:
         audit_log=_optional_bool(data, "audit_log"),
         mcp_servers=_parse_mcp_servers(data.get("mcp_servers")),
     )
+
+
+def _warn_if_permissive(path: Path) -> None:
+    if os.name == "nt":
+        return
+    with suppress(OSError):
+        if path.stat().st_mode & 0o077:
+            logger.warning(
+                "config file %s is readable by other users; run chmod 600 %s",
+                path,
+                path,
+            )
 
 
 def _optional_str(data: dict[str, Any], key: str) -> str | None:

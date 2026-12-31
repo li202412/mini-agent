@@ -576,7 +576,8 @@ def test_sessions_prune_keeps_newest(
 
     home = tmp_path / "home"
     sessions = home / "sessions"
-    sessions.mkdir(parents=True)
+    subagents = sessions / "subagents"
+    subagents.mkdir(parents=True)
     monkeypatch.setenv("MINI_HOME", str(home))
     files = []
     for index in range(4):
@@ -584,17 +585,26 @@ def test_sessions_prune_keeps_newest(
         path.write_text("", encoding="utf-8")
         os.utime(path, (1_700_000_000 + index * 100, 1_700_000_000 + index * 100))
         files.append(path)
+    subagent_files = []
+    for index in range(3):
+        path = subagents / f"sub{index}.jsonl"
+        path.write_text("", encoding="utf-8")
+        os.utime(path, (1_700_000_000 + index * 100, 1_700_000_000 + index * 100))
+        subagent_files.append(path)
 
     code = main(["sessions", "--prune", "--keep", "2"])
 
     out = capsys.readouterr().out
     assert code == 0
-    assert "deleted 2" in out
+    assert "deleted 3" in out
     assert not files[0].exists()
     assert not files[1].exists()
     assert files[2].exists()
     assert files[3].exists()
     assert files[3].name in out
+    assert not subagent_files[0].exists()
+    assert subagent_files[1].exists()
+    assert subagent_files[2].exists()
 
 
 def test_sessions_prune_rejects_invalid_keep(

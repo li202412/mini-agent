@@ -13,14 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from mini_agent.messages import ToolCall
+from mini_ai.redact import redact_secrets
 from mini_coding import paths
 
 MAX_AUDIT_VALUE_CHARS = 200
 MAX_AUDIT_BYTES = 5_000_000
+MAX_AUDIT_BACKUPS = 3
 _REDACTED_KEYS = frozenset({"content", "old_string", "new_string"})
-_ASSIGNMENT_SECRET = re.compile(r"(?i)(api[_-]?key|token|secret|password)\s*([=:])\s*([^\s'\"]+)")
-_BEARER_SECRET = re.compile(r"Bearer\s+[A-Za-z0-9._\-]+")
-_SK_SECRET = re.compile(r"sk-[A-Za-z0-9_-]{8,}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -100,15 +99,13 @@ class AuditLog:
 
     def _rotate_if_needed(self) -> None:
         with suppress(OSError):
-            if self.path.exists() and self.path.stat().st_size >= MAX_AUDIT_BYTES:
-                os.replace(self.path, self.path.with_name(self.path.name + ".1"))
-
-
-def redact_secrets(text: str) -> str:
-    """Mask common credential shapes before persisting audit values."""
-    text = _ASSIGNMENT_SECRET.sub(r"\1\2***", text)
-    text = _BEARER_SECRET.sub("Bearer ***", text)
-    return _SK_SECRET.sub("sk-***", text)
+            if not self.path.exists() or self.path.stat().st_size < MAX_AUDIT_BYTES:
+                return
+            for index in range(MAX_AUDIT_BACKUPS - 1, 0, -1):
+                source = self.path.with_name(f"{self.path.name}.{index}")
+                if source.exists():
+                    os.replace(source, self.path.with_name(f"{self.path.name}.{index + 1}"))
+            os.replace(self.path, self.path.with_name(self.path.name + ".1"))
 
 
 def summarize_arguments(arguments: Mapping[str, Any]) -> dict[str, str]:

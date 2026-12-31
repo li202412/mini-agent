@@ -30,6 +30,7 @@ from mini_coding.evals.models import (
     FileExists,
     FileNotContains,
 )
+from mini_coding.paths import atomic_write_text
 from mini_coding.system_prompt import PromptResources, build_system_prompt
 from mini_coding.tools import build_shell_command, create_coding_tools, resolve_shell
 
@@ -368,8 +369,7 @@ def _write_seed_files(workspace: Path, files: dict[str, str]) -> None:
         target = (workspace / name).resolve()
         if not target.is_relative_to(workspace):
             raise ValueError(f"seed file escapes workspace: {name}")
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(content, encoding="utf-8")
+        atomic_write_text(target, content)
 
 
 async def _run_check(workspace: Path, check: EvalCheck) -> CheckResult:

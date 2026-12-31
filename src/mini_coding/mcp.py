@@ -22,6 +22,7 @@ MCP_PROTOCOL_VERSION = "2024-11-05"
 MCP_REQUEST_TIMEOUT = 30.0
 MCP_CONFIG_FILENAME = ".mcp.json"
 TOOL_NAME_PREFIX = "mcp__"
+MAX_MCP_OUTPUT_CHARS = 20_000
 
 logger = logging.getLogger(__name__)
 
@@ -312,9 +313,17 @@ class McpTool:
         except McpError as exc:
             return AgentToolResult(str(exc), is_error=True)
         is_error = bool(result.get("isError", False))
-        return AgentToolResult(
-            _render_content(result.get("content")) or "(no output)", is_error=is_error
-        )
+        rendered = _render_content(result.get("content")) or "(no output)"
+        return AgentToolResult(_truncate_output(rendered), is_error=is_error)
+
+
+def _truncate_output(text: str) -> str:
+    if len(text) <= MAX_MCP_OUTPUT_CHARS:
+        return text
+    head = MAX_MCP_OUTPUT_CHARS // 2
+    tail = MAX_MCP_OUTPUT_CHARS - head
+    omitted = len(text) - MAX_MCP_OUTPUT_CHARS
+    return f"{text[:head]}\n... [{omitted} chars truncated] ...\n{text[-tail:]}"
 
 
 def _render_content(raw: object) -> str:

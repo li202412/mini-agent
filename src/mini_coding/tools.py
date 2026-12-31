@@ -9,7 +9,6 @@ import platform
 import re
 import shutil
 import signal
-import tempfile
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
@@ -17,6 +16,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from mini_agent.tools import AgentToolResult, ToolContext, ToolRegistry
+from mini_coding.paths import atomic_write_text
 
 MAX_READ_LINES = 400
 MAX_READ_CHARS = 20_000
@@ -164,6 +164,10 @@ class ReadTool:
         total_chars = 0
         with path.open("r", encoding="utf-8", errors="replace") as handle:
             for line_number, line in enumerate(handle, start=1):
+                if "\x00" in line:
+                    return AgentToolResult(
+                        f"binary file not supported: {arguments.get('path')}", is_error=True
+                    )
                 if line_number < start:
                     continue
                 if end is not None and line_number > end:
@@ -209,17 +213,7 @@ class WriteTool:
         content = arguments.get("content")
         if not isinstance(content, str):
             return AgentToolResult("content must be a string", is_error=True)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fd, temp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as handle:
-                handle.write(content)
-                handle.flush()
-            os.replace(temp_name, path)
-        except BaseException:
-            with suppress(OSError):
-                os.unlink(temp_name)
-            raise
+        atomic_write_text(path, content)
         return AgentToolResult(
             f"Wrote {len(content)} characters to {_display(ctx.workspace, path)}"
         )
@@ -267,7 +261,7 @@ class EditTool:
                 is_error=True,
             )
         updated = text.replace(old, new) if replace_all else text.replace(old, new, 1)
-        path.write_text(updated, encoding="utf-8")
+        atomic_write_text(path, updated)
         replacements = count if replace_all else 1
         return AgentToolResult(
             f"Edited {_display(ctx.workspace, path)} ({replacements} replacement(s))"

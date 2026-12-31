@@ -22,6 +22,7 @@ from mini_agent.events import (
     TurnFinished,
 )
 from mini_agent.provider_events import TextDelta, ThinkingDelta
+from mini_ai.redact import redact_secrets
 
 if TYPE_CHECKING:
     from mini_coding.approvals import ApprovalRequest
@@ -128,7 +129,7 @@ class Renderer:
             )
         elif isinstance(event, AgentError):
             self._end_line()
-            self.console.print(f"[red]error:[/] {escape(event.message)}")
+            self.console.print(f"[red]error:[/] {escape(redact_secrets(event.message))}")
         elif isinstance(event, AgentFinished):
             self._end_line()
             if event.stop_reason not in {"completed"}:

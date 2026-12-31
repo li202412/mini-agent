@@ -94,21 +94,18 @@ def test_audit_log_rotates_when_large(tmp_path: Path, monkeypatch: pytest.Monkey
     path = tmp_path / "audit.jsonl"
     audit = AuditLog(path)
 
-    audit.record(
-        ToolCall(id="c1", name="bash", arguments={"command": "ls"}),
-        decision="allow",
-        reason="auto",
-    )
-    audit.record(
-        ToolCall(id="c2", name="bash", arguments={"command": "pwd"}),
-        decision="allow",
-        reason="auto",
-    )
+    for index in range(1, 6):
+        audit.record(
+            ToolCall(id=f"c{index}", name="bash", arguments={"command": f"cmd{index}"}),
+            decision="allow",
+            reason="auto",
+        )
 
-    rotated = tmp_path / "audit.jsonl.1"
-    assert rotated.exists()
-    assert json.loads(rotated.read_text(encoding="utf-8"))["call_id"] == "c1"
-    assert json.loads(path.read_text(encoding="utf-8"))["call_id"] == "c2"
+    assert json.loads((tmp_path / "audit.jsonl.1").read_text(encoding="utf-8"))["call_id"] == "c4"
+    assert json.loads((tmp_path / "audit.jsonl.2").read_text(encoding="utf-8"))["call_id"] == "c3"
+    assert json.loads((tmp_path / "audit.jsonl.3").read_text(encoding="utf-8"))["call_id"] == "c2"
+    assert not (tmp_path / "audit.jsonl.4").exists()
+    assert json.loads(path.read_text(encoding="utf-8"))["call_id"] == "c5"
 
 
 def test_audit_log_ignores_unwritable_path(tmp_path: Path) -> None:

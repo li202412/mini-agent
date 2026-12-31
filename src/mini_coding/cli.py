@@ -18,6 +18,7 @@ from mini_agent.events import AgentEvent
 from mini_agent.provider import ModelProvider
 from mini_agent.session import JsonlSessionStorage, SessionError
 from mini_ai.openai_compatible import OpenAICompatibleProvider
+from mini_ai.redact import redact_secrets
 from mini_ai.retry import RetryPolicy
 from mini_coding.approvals import make_approver
 from mini_coding.commands import CommandRegistry, default_commands
@@ -34,6 +35,7 @@ from mini_coding.evals import (
 )
 from mini_coding.history import ReplHistory
 from mini_coding.paths import (
+    atomic_write_text,
     latest_session_path,
     new_session_path,
     prune_sessions,
@@ -360,7 +362,7 @@ async def _amain(
         provider = factory(settings)
         storage = _open_storage(args, settings)
     except (ConfigError, SessionError) as exc:
-        console.print(f"[red]error:[/] {exc}")
+        console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
         return 2
 
     prompt = " ".join(args.prompt).strip()
@@ -421,7 +423,7 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
     try:
         tasks = load_tasks(tasks_dir)
     except ValueError as exc:
-        console.print(f"[red]error:[/] {exc}")
+        console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
         return 2
     if args.filter_text:
         tasks = [task for task in tasks if args.filter_text in task.id]
@@ -432,7 +434,7 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
         settings = load_settings()
         provider = (provider_factory or _default_provider)(settings)
     except ConfigError as exc:
-        console.print(f"[red]error:[/] {exc}")
+        console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
         return 2
     try:
         results = await run_eval(tasks, provider, timeout=args.timeout)
@@ -445,15 +447,15 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
             console.print(f"[red]error:[/] directory does not exist: {args.save.parent}")
             return 2
         try:
-            args.save.write_text(results_to_json(results) + "\n", encoding="utf-8")
+            atomic_write_text(args.save, results_to_json(results) + "\n")
         except OSError as exc:
-            console.print(f"[red]error:[/] {exc}")
+            console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
             return 2
     if args.compare is not None:
         try:
             baseline = load_results(args.compare)
         except ValueError as exc:
-            console.print(f"[red]error:[/] {exc}")
+            console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
             return 2
         if args.json:
             print(comparison_to_json(baseline, results))

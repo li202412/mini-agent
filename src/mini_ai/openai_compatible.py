@@ -13,6 +13,7 @@ from mini_agent.messages import AssistantMessage, Message, UserMessage
 from mini_agent.provider_events import ProviderDone, ProviderEvent
 from mini_ai.errors import ProviderError
 from mini_ai.http import build_client, build_headers
+from mini_ai.redact import redact_secrets
 from mini_ai.retry import RetryPolicy, parse_retry_after, retry_delay, sleep_cancellable
 from mini_ai.stream import parse_stream
 
@@ -101,6 +102,7 @@ class OpenAICompatibleProvider:
             payload["tools"] = tools
 
         attempt = 0
+        fallback_allowed = True
         while True:
             attempt += 1
             emitted = False
@@ -110,6 +112,18 @@ class OpenAICompatibleProvider:
                     yield event
                 return
             except ProviderError as exc:
+                if (
+                    fallback_allowed
+                    and exc.status in {400, 422}
+                    and "stream_options" in str(exc).lower()
+                    and "stream_options" in payload
+                ):
+                    payload = {
+                        key: value for key, value in payload.items() if key != "stream_options"
+                    }
+                    fallback_allowed = False
+                    attempt -= 1
+                    continue
                 if (
                     cancel.cancelled
                     or not exc.retryable
@@ -141,14 +155,16 @@ class OpenAICompatibleProvider:
                 async for event in parse_stream(response.aiter_lines(), cancel=cancel):
                     yield event
         except httpx.HTTPError as exc:
-            raise ProviderError(f"request failed: {exc}", retryable=True) from exc
+            raise ProviderError(
+                f"request failed: {redact_secrets(str(exc))}", retryable=True
+            ) from exc
 
     def _http_error(self, response: httpx.Response, body: str) -> ProviderError:
         status = response.status_code
         retryable = status in self.retry.retryable_status
         retry_after = parse_retry_after(response.headers.get("Retry-After")) if retryable else None
         return ProviderError(
-            f"HTTP {status}: {body[:500]}",
+            f"HTTP {status}: {redact_secrets(body)[:500]}",
             status=status,
             retryable=retryable,
             retry_after=retry_after,
