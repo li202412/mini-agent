@@ -567,6 +567,51 @@ def test_repl_exit_command_is_not_added_to_history(
     assert not history_file.exists() or "/exit" not in history_file.read_text(encoding="utf-8")
 
 
+def test_sessions_prune_keeps_newest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import os
+
+    home = tmp_path / "home"
+    sessions = home / "sessions"
+    sessions.mkdir(parents=True)
+    monkeypatch.setenv("MINI_HOME", str(home))
+    files = []
+    for index in range(4):
+        path = sessions / f"2026010{index}-000000-aaaaaa.jsonl"
+        path.write_text("", encoding="utf-8")
+        os.utime(path, (1_700_000_000 + index * 100, 1_700_000_000 + index * 100))
+        files.append(path)
+
+    code = main(["sessions", "--prune", "--keep", "2"])
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "deleted 2" in out
+    assert not files[0].exists()
+    assert not files[1].exists()
+    assert files[2].exists()
+    assert files[3].exists()
+    assert files[3].name in out
+
+
+def test_sessions_prune_rejects_invalid_keep(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+
+    assert main(["sessions", "--prune", "--keep", "0"]) == 2
+    assert "--keep must be at least 1" in capsys.readouterr().out
+    assert main(["sessions", "--keep", "2"]) == 2
+    assert "--keep requires --prune" in capsys.readouterr().out
+
+
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])

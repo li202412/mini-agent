@@ -28,7 +28,15 @@ def load_tasks(directory: Path) -> list[EvalTask]:
     """Load every ``*.toml`` task file in ``directory`` sorted by filename."""
     if not directory.is_dir():
         raise ValueError(f"eval tasks directory not found: {directory}")
-    return [load_task_file(path) for path in sorted(directory.glob("*.toml"))]
+    tasks: list[EvalTask] = []
+    seen: set[str] = set()
+    for path in sorted(directory.glob("*.toml")):
+        task = load_task_file(path)
+        if task.id in seen:
+            raise ValueError(f"duplicate eval task id: {task.id}")
+        seen.add(task.id)
+        tasks.append(task)
+    return tasks
 
 
 def load_task_file(path: Path) -> EvalTask:
@@ -58,12 +66,17 @@ def load_task_file(path: Path) -> EvalTask:
     for name, content in raw_files.items():
         if not isinstance(content, str):
             raise ValueError(f"{path}: [files].{name} must be a string")
-        files[str(name)] = content
+        file_name = str(name)
+        if not file_name.strip() or Path(file_name).is_absolute() or ".." in Path(file_name).parts:
+            raise ValueError(f"{path}: [files].{name} escapes the workspace")
+        files[file_name] = content
 
     raw_checks = data.get("checks", [])
     if not isinstance(raw_checks, list):
         raise ValueError(f"{path}: [[checks]] must be an array of tables")
     checks = tuple(_parse_check(path, raw) for raw in raw_checks)
+    if not checks:
+        raise ValueError(f"{path}: [[checks]] must not be empty")
     return EvalTask(id=task_id, prompt=prompt, files=files, checks=checks, max_turns=max_turns)
 
 

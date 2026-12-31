@@ -131,6 +131,55 @@ def test_loader_rejects_missing_directory(tmp_path: Path) -> None:
         load_tasks(tmp_path / "missing")
 
 
+def test_loader_rejects_empty_checks(tmp_path: Path) -> None:
+    task_file = tmp_path / "empty.toml"
+    task_file.write_text('[task]\nid = "empty"\nprompt = "do it"\n', encoding="utf-8")
+
+    with pytest.raises(ValueError, match="must not be empty"):
+        load_task_file(task_file)
+
+
+def test_loader_rejects_duplicate_task_ids(tmp_path: Path) -> None:
+    for name in ("a.toml", "b.toml"):
+        (tmp_path / name).write_text(
+            """
+[task]
+id = "same"
+prompt = "do it"
+
+[[checks]]
+type = "file_exists"
+path = "a.txt"
+""",
+            encoding="utf-8",
+        )
+
+    with pytest.raises(ValueError, match="duplicate eval task id: same"):
+        load_tasks(tmp_path)
+
+
+def test_loader_rejects_seed_file_escaping_workspace(tmp_path: Path) -> None:
+    task_file = tmp_path / "escape.toml"
+    task_file.write_text(
+        """
+[task]
+id = "escape"
+prompt = "do it"
+
+[files]
+"../escape.txt" = "nope"
+
+[[checks]]
+type = "file_exists"
+path = "a.txt"
+""",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="escapes the workspace"):
+        load_task_file(task_file)
+
+
 async def test_run_task_passes_and_collects_stats() -> None:
     task = EvalTask(
         id="pass-task",

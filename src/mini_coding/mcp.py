@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import os
+from collections import deque
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import dataclass, field
@@ -67,13 +68,23 @@ def discover_mcp_servers(
 
 def _load_config_file(path: Path) -> dict[str, McpServerConfig]:
     try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return {}
+    except OSError as exc:
+        logger.warning("failed to load MCP config %s: %s", path, exc)
+        return {}
+    try:
+        data = json.loads(text)
+    except json.JSONDecodeError as exc:
+        logger.warning("failed to load MCP config %s: %s", path, exc)
         return {}
     if not isinstance(data, dict):
+        logger.warning("invalid MCP config %s: top-level value must be an object", path)
         return {}
     servers = data.get("mcpServers")
     if not isinstance(servers, dict):
+        logger.warning("invalid MCP config %s: missing 'mcpServers' object", path)
         return {}
     result: dict[str, McpServerConfig] = {}
     for name, raw in servers.items():
@@ -118,6 +129,8 @@ class McpClient:
         self._next_id = 0
         self._pending: dict[int, asyncio.Future[dict[str, Any]]] = {}
         self._reader_task: asyncio.Task[None] | None = None
+        self._stderr_task: asyncio.Task[None] | None = None
+        self._stderr_tail: deque[str] = deque(maxlen=20)
         self._write_lock = asyncio.Lock()
 
     async def start(self) -> None:
@@ -128,12 +141,13 @@ class McpClient:
                 *self.config.args,
                 stdin=asyncio.subprocess.PIPE,
                 stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL,
+                stderr=asyncio.subprocess.PIPE,
                 env=environment,
             )
         except OSError as exc:
             raise McpError(f"failed to start MCP server {self.config.name!r}: {exc}") from exc
         self._reader_task = asyncio.create_task(self._read_loop())
+        self._stderr_task = asyncio.create_task(self._read_stderr())
 
     async def initialize(self) -> dict[str, Any]:
         result = await self.request(
@@ -170,7 +184,9 @@ class McpClient:
             await self._send(payload)
             response = await asyncio.wait_for(future, timeout=self.timeout)
         except TimeoutError as exc:
-            raise McpError(f"MCP request {method} timed out") from exc
+            summary = self._stderr_summary()
+            suffix = f" (stderr: {summary})" if summary else ""
+            raise McpError(f"MCP request {method} timed out{suffix}") from exc
         finally:
             self._pending.pop(request_id, None)
         error = response.get("error")
@@ -193,6 +209,10 @@ class McpClient:
             self._reader_task.cancel()
             await asyncio.gather(self._reader_task, return_exceptions=True)
             self._reader_task = None
+        if self._stderr_task is not None:
+            self._stderr_task.cancel()
+            await asyncio.gather(self._stderr_task, return_exceptions=True)
+            self._stderr_task = None
         self._fail_pending(f"MCP server {self.config.name!r} closed")
         if process is None:
             return
@@ -242,7 +262,25 @@ class McpClient:
         finally:
             self._fail_pending(f"MCP server {self.config.name!r} stopped")
 
+    async def _read_stderr(self) -> None:
+        process = self._process
+        if process is None or process.stderr is None:
+            return
+        while True:
+            raw = await process.stderr.readline()
+            if not raw:
+                break
+            line = raw.decode("utf-8", errors="replace").strip()
+            if line:
+                self._stderr_tail.append(line)
+
+    def _stderr_summary(self) -> str:
+        return " | ".join(list(self._stderr_tail)[-3:])
+
     def _fail_pending(self, message: str) -> None:
+        summary = self._stderr_summary()
+        if summary:
+            message = f"{message} (stderr: {summary})"
         for future in list(self._pending.values()):
             if not future.done():
                 future.set_exception(McpError(message))

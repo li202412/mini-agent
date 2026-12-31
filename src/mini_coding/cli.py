@@ -33,7 +33,12 @@ from mini_coding.evals import (
     run_eval,
 )
 from mini_coding.history import ReplHistory
-from mini_coding.paths import latest_session_path, new_session_path, session_paths
+from mini_coding.paths import (
+    latest_session_path,
+    new_session_path,
+    prune_sessions,
+    session_paths,
+)
 from mini_coding.render import Renderer
 from mini_coding.resources import has_project_resources
 from mini_coding.session import CodingSession
@@ -463,8 +468,25 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
 
 def _sessions_main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="mini sessions", description="List saved sessions.")
-    parser.parse_args(argv)
+    parser.add_argument("--prune", action="store_true", help="delete old session files")
+    parser.add_argument(
+        "--keep",
+        type=int,
+        default=None,
+        help="number of newest sessions to keep when pruning (default: 20)",
+    )
+    args = parser.parse_args(argv)
     console = Console()
+    if args.keep is not None and not args.prune:
+        console.print("[red]error:[/] --keep requires --prune")
+        return 2
+    if args.prune:
+        keep = args.keep if args.keep is not None else 20
+        if keep < 1:
+            console.print("[red]error:[/] --keep must be at least 1")
+            return 2
+        removed = prune_sessions(keep)
+        console.print(f"deleted {len(removed)} old session(s)")
     available = session_paths()
     if not available:
         console.print("[dim]no sessions yet[/]")

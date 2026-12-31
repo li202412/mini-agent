@@ -178,14 +178,23 @@ def test_discover_mcp_servers_merges_user_and_project(
 
 
 def test_discover_mcp_servers_ignores_invalid_files(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     home = tmp_path / "home"
     home.mkdir()
     monkeypatch.setenv("MINI_HOME", str(home))
     (home / "mcp.json").write_text("{not json", encoding="utf-8")
+    caplog.set_level(logging.WARNING)
 
     assert discover_mcp_servers(tmp_path) == {}
+    assert any("failed to load MCP config" in record.getMessage() for record in caplog.records)
+
+    caplog.clear()
+    (home / "mcp.json").write_text(json.dumps({"servers": {}}), encoding="utf-8")
+    assert discover_mcp_servers(tmp_path) == {}
+    assert any("mcpServers" in record.getMessage() for record in caplog.records)
 
 
 def test_discover_mcp_servers_merges_config_toml_and_project(

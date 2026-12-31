@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from contextlib import suppress
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -55,3 +56,13 @@ def new_session_path(now: datetime | None = None) -> Path:
 def latest_session_path() -> Path | None:
     files = session_paths()
     return files[0] if files else None
+
+
+def prune_sessions(keep: int = 20) -> list[Path]:
+    """Delete all but the ``keep`` most recently modified session files."""
+    removed: list[Path] = []
+    for path in session_paths()[keep:]:
+        with suppress(OSError):
+            path.unlink()
+            removed.append(path)
+    return removed
