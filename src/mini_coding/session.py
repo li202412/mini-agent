@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, Sequence
 from pathlib import Path
 
 from rich.console import Console
@@ -215,7 +215,7 @@ class CodingSession:
             raise SessionError("session persistence is disabled")
         self.storage.label(entry_id, text)
 
-    async def prompt(self, text: str) -> AsyncIterator[AgentEvent]:
+    async def prompt(self, text: str) -> AsyncGenerator[AgentEvent, None]:
         """Compact when needed, then stream one prompt through the harness."""
         compaction_usage: Usage | None = None
         if needs_compaction(

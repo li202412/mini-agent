@@ -1,3 +1,4 @@
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -6,10 +7,31 @@ import pytest
 from mini_agent.messages import ToolCall, UserMessage
 from mini_agent.provider_events import ProviderDone, TextDelta, ToolCallReady
 from mini_agent.session import JsonlSessionStorage
+from mini_agent.tools import AgentToolResult, ToolContext, ToolRegistry
 from mini_agent.usage import Usage
 from mini_ai.fake import FakeProvider
 from mini_coding.cli import main
 from mini_coding.trust import TrustStore
+
+
+def _slow_tools(delay: float | None, marker: Path | None = None) -> ToolRegistry:
+    """Build a registry with one tool that sleeps (or waits forever when delay is None)."""
+
+    class SlowTool:
+        name = "slow"
+        description = "sleep before finishing"
+        parameters: dict[str, Any] = {"type": "object", "properties": {}}
+
+        async def run(self, arguments: dict[str, Any], ctx: ToolContext) -> AgentToolResult:
+            if delay is None:
+                await asyncio.Event().wait()
+            else:
+                await asyncio.sleep(delay)
+            if marker is not None:
+                marker.write_text("done", encoding="utf-8")
+            return AgentToolResult("done")
+
+    return ToolRegistry([SlowTool()])
 
 
 def _factory(provider: FakeProvider):
@@ -310,6 +332,111 @@ def test_parallel_tools_enabled_by_default(
 
     assert code == 0
     assert captured[0].parallel_tool_calls is True
+
+
+def test_repl_steers_running_prompt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("mini_coding.cli._stdin_is_interactive", lambda: True)
+    monkeypatch.setattr(
+        "mini_coding.session.create_coding_tools",
+        lambda: _slow_tools(0.2, tmp_path / "done.txt"),
+    )
+    answers = iter(["go", "please focus", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    provider = FakeProvider(
+        script=[
+            [
+                ToolCallReady(ToolCall(id="c1", name="slow", arguments={})),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("done"), ProviderDone()],
+        ]
+    )
+
+    code = main(
+        ["--no-session", "--yolo", "--cwd", str(tmp_path)],
+        provider_factory=_factory(provider),
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "steer queued" in out
+    assert UserMessage(content="please focus") in provider.requests[1].messages
+
+
+def test_repl_cancel_command_stops_running_prompt(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("mini_coding.cli._stdin_is_interactive", lambda: True)
+    monkeypatch.setattr(
+        "mini_coding.session.create_coding_tools",
+        lambda: _slow_tools(None),
+    )
+    answers = iter(["go", "/cancel", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    provider = FakeProvider(
+        script=[
+            [
+                ToolCallReady(ToolCall(id="c1", name="slow", arguments={})),
+                ProviderDone("tool_calls"),
+            ]
+        ]
+    )
+
+    code = main(
+        ["--no-session", "--yolo", "--cwd", str(tmp_path)],
+        provider_factory=_factory(provider),
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "cancelling" in out
+    assert "cancelled" in out
+
+
+def test_repl_eof_during_run_finishes_cleanly(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr("mini_coding.cli._stdin_is_interactive", lambda: True)
+    monkeypatch.setattr(
+        "mini_coding.session.create_coding_tools",
+        lambda: _slow_tools(0.05, tmp_path / "done.txt"),
+    )
+    answers = iter(["go"])
+
+    def fake_input(_prompt: str = "") -> str:
+        try:
+            return next(answers)
+        except StopIteration as exc:
+            raise EOFError from exc
+
+    monkeypatch.setattr("builtins.input", fake_input)
+    provider = FakeProvider(
+        script=[
+            [
+                ToolCallReady(ToolCall(id="c1", name="slow", arguments={})),
+                ProviderDone("tool_calls"),
+            ],
+            [TextDelta("finished"), ProviderDone()],
+        ]
+    )
+
+    code = main(
+        ["--no-session", "--yolo", "--cwd", str(tmp_path)],
+        provider_factory=_factory(provider),
+    )
+    out = capsys.readouterr().out
+
+    assert code == 0
+    assert "finished" in out
+    assert (tmp_path / "done.txt").read_text(encoding="utf-8") == "done"
 
 
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:

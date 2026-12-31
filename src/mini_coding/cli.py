@@ -5,12 +5,16 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import threading
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
+from typing import Any
 
 from rich.console import Console
 
 from mini_agent import __version__
+from mini_agent.events import AgentEvent
 from mini_agent.provider import ModelProvider
 from mini_agent.session import JsonlSessionStorage, SessionError
 from mini_ai.openai_compatible import OpenAICompatibleProvider
@@ -145,18 +149,128 @@ def _maybe_prompt_trust(console: Console, workspace: Path) -> None:
         console.print("[green]trusted[/] project resources for this workspace")
 
 
-async def _repl(session: CodingSession, renderer: Renderer, commands: CommandRegistry) -> int:
+def _stdin_is_interactive() -> bool:
+    return sys.stdin.isatty()
+
+
+def _resolve_future(future: asyncio.Future[str | None], value: str | None) -> None:
+    if not future.done():
+        future.set_result(value)
+
+
+class _LineReader:
+    """Reads stdin on a daemon thread so one pending read can outlive a run."""
+
+    def __init__(self) -> None:
+        self._future: asyncio.Future[str | None] | None = None
+
+    def read(self, prompt: str) -> asyncio.Future[str | None]:
+        """Start a read, or reuse the still-pending one from an earlier call."""
+        if self._future is not None and not self._future.done():
+            return self._future
+        loop = asyncio.get_running_loop()
+        future: asyncio.Future[str | None] = loop.create_future()
+        self._future = future
+
+        def worker() -> None:
+            try:
+                line: str | None = input(prompt)
+            except (EOFError, KeyboardInterrupt, StopIteration):
+                line = None
+            with suppress(RuntimeError):
+                loop.call_soon_threadsafe(_resolve_future, future, line)
+
+        threading.Thread(target=worker, daemon=True).start()
+        return future
+
+
+async def _run_prompt_interactive(
+    session: CodingSession,
+    text: str,
+    renderer: Renderer,
+    reader: _LineReader,
+    *,
+    steering: bool,
+) -> asyncio.Future[str | None] | None:
+    """Run one prompt, optionally consuming steering/cancel input while it runs."""
+    input_future: asyncio.Future[str | None] | None = None
+    try:
+        stream = session.prompt(text)
+        event_task: asyncio.Future[AgentEvent] | None = asyncio.ensure_future(anext(stream))
+        if steering:
+            input_future = reader.read("")
+        try:
+            while event_task is not None:
+                wait_set: set[asyncio.Future[Any]] = {event_task}
+                if input_future is not None and not input_future.done():
+                    wait_set.add(input_future)
+                done, _ = await asyncio.wait(wait_set, return_when=asyncio.FIRST_COMPLETED)
+                if event_task in done:
+                    try:
+                        event = event_task.result()
+                    except StopAsyncIteration:
+                        event_task = None
+                        break
+                    renderer.render(event)
+                    event_task = asyncio.ensure_future(anext(stream))
+                if input_future is not None and input_future in done:
+                    line = input_future.result()
+                    if line is None:
+                        input_future = None
+                    else:
+                        stripped = line.strip()
+                        if stripped == "/cancel":
+                            session.harness.cancel()
+                            renderer.console.print("[yellow]cancelling[/]")
+                        elif stripped:
+                            session.harness.steer(stripped)
+                            renderer.console.print("[dim]steer queued[/]")
+                        input_future = reader.read("")
+        finally:
+            if event_task is not None:
+                if not event_task.done():
+                    event_task.cancel()
+                await asyncio.gather(event_task, return_exceptions=True)
+            await stream.aclose()
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        session.repair()
+        renderer.console.print("\n[yellow]cancelled[/]")
+    if input_future is not None and not input_future.done():
+        return input_future
+    return None
+
+
+async def _repl(
+    session: CodingSession,
+    renderer: Renderer,
+    commands: CommandRegistry,
+    reader: _LineReader | None = None,
+) -> int:
     settings = session.settings
     location = str(session.storage.path) if session.storage is not None else "disabled"
     renderer.console.print(
         f"[dim]model={session.model} workspace={settings.workspace} session={location}[/]"
     )
+    interactive = _stdin_is_interactive()
+    if interactive:
+        renderer.console.print("[dim]运行中输入内容可 steer，/cancel 取消当前任务[/]")
+    line_reader = reader or _LineReader()
+    pending: asyncio.Future[str | None] | None = None
     while True:
         try:
-            line = (await asyncio.to_thread(input, "you> ")).strip()
+            if pending is not None and not pending.done():
+                future = pending
+            else:
+                future = line_reader.read("you> ")
+            pending = None
+            raw = await future
         except (EOFError, KeyboardInterrupt, asyncio.CancelledError):
             renderer.console.print()
             return 0
+        if raw is None:
+            renderer.console.print()
+            return 0
+        line = raw.strip()
         if not line:
             continue
         if line in {"exit", "quit"}:
@@ -168,9 +282,17 @@ async def _repl(session: CodingSession, renderer: Renderer, commands: CommandReg
             if result.output is not None:
                 renderer.console.print(result.output)
             if result.prompt is not None:
-                await _run_prompt(session, result.prompt, renderer)
+                pending = await _run_prompt_interactive(
+                    session,
+                    result.prompt,
+                    renderer,
+                    line_reader,
+                    steering=interactive,
+                )
             continue
-        await _run_prompt(session, line, renderer)
+        pending = await _run_prompt_interactive(
+            session, line, renderer, line_reader, steering=interactive
+        )
 
 
 async def _amain(
