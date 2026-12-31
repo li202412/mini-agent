@@ -10,7 +10,7 @@ from pathlib import Path
 
 from mini_agent.cancel import CancelToken
 from mini_agent.events import AgentEvent
-from mini_agent.loop import BeforeToolCall, run_agent_loop
+from mini_agent.loop import BeforeToolCall, BeforeTurn, run_agent_loop
 from mini_agent.messages import Message, UserMessage
 from mini_agent.provider import ModelProvider
 from mini_agent.tool_history import repair_tool_history
@@ -32,6 +32,7 @@ class AgentHarnessConfig:
     before_tool_call: BeforeToolCall | None = None
     parallel_tool_calls: bool = True
     cache_key: str | None = None
+    before_turn: BeforeTurn | None = None
 
 
 class AgentHarness:
@@ -130,6 +131,7 @@ class AgentHarness:
                 before_tool_call=self.config.before_tool_call,
                 parallel_tool_calls=self.config.parallel_tool_calls,
                 cache_key=self.config.cache_key,
+                before_turn=self.config.before_turn,
             ):
                 for listener in list(self._listeners):
                     listener(event)

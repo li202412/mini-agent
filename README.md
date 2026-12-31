@@ -13,9 +13,9 @@
 
 | 可核对的数字 | 证据 |
 | --- | --- |
-| **475 个测试通过、覆盖率 94.0%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
+| **483 个测试通过、覆盖率 94.0%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
 | **3 个 OS 上同时跑 Python 3.12 与 3.13**（`test` + `test-py313` 两个 job）全绿 | `.github/workflows/ci.yml` |
-| **15 个真实模型评测任务 + 消融**：deepseek-chat 单次 13/15，3 次重复 **95.6% ± 6.3pp**；reasoner 80% 且约 2.9× 单次成本 | [`docs/ablation-deepseek-chat.json`](docs/ablation-deepseek-chat.json) |
+| **16 个真实模型评测任务 + 消融**：baseline 3 次重复 **97.9% ± 2.9pp**；激进 mid-loop 压缩降到 68.8% 且 tokens +44%；并行工具调用 4.29s vs 串行 7.89s | [`docs/ablation-deepseek-chat.json`](docs/ablation-deepseek-chat.json) |
 | **三层包单向依赖**：`mini_coding → mini_ai → mini_agent`，内核零第三方依赖，AST 测试守护 | `tests/test_architecture.py` |
 | **安全边界有回归测试**：路径穿越 / symlink 逃逸 / 命令策略 / 审计脱敏；可选 Docker 沙箱后端 | `tests/test_path_safety.py`、`src/mini_coding/sandbox.py` |
 
@@ -60,8 +60,8 @@
 - **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源（含 `.mcp.json`）需信任
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离；配置解析失败有 warning，错误信息附带 stderr 尾部
-- **评测体系**：15 个内置 TOML 任务（10 个核心任务 + 5 个跨文件难题），`mini eval` 通过 `CodingSession` 执行（与 CLI 同一套装配、审批、压缩路径），输出 rich 表格或 `--json`（含 tokens、耗时、`cost_usd`），支持 `--save` 基线与 `--compare` 对比；`scripts/run_ablation.py` 跑多配置变体 + 重复次数，给出通过率均值/标准差、成本与失败原因；评测集带元测试：种子必失败、参考解必通过（离线 `FakeProvider` 可复现）；仓库附带 15 任务基线与消融结果，另有手动触发的 `Real-model evals` workflow
-- **可测试性**：475 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`，另有真实 CLI 子进程 E2E（本地 mock SSE Server）、symlink 逃逸回归、上下文恢复、事件契约与消融统计测试；覆盖率门槛 90%，mypy 严格检查 `src` 与 `tests`
+- **评测体系**：16 个内置 TOML 任务（10 个核心任务 + 6 个跨文件/行为难题），`mini eval` 通过 `CodingSession` 执行（与 CLI 同一套装配、审批、压缩路径），输出 rich 表格或 `--json`（含 tokens、耗时、`cost_usd`），支持 `--save` 基线与 `--compare` 对比；`scripts/run_ablation.py` 跑多配置变体 + 重复次数，给出通过率均值/标准差、成本与失败原因；评测集带元测试：种子必失败、参考解必通过（离线 `FakeProvider` 可复现）；仓库附带 16 任务基线、消融与并行实测结果，另有手动触发的 `Real-model evals` workflow
+- **可测试性**：483 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`，另有真实 CLI 子进程 E2E（本地 mock SSE Server）、symlink 逃逸回归、上下文恢复、事件契约与消融统计测试；覆盖率门槛 90%，mypy 严格检查 `src` 与 `tests`
 - **工程治理**：`Makefile`（`make gate`）、pre-commit、GitHub Actions CI（`test`：Ubuntu / Windows / macOS × Python 3.12；`test-py313`：三平台 Python 3.13；再加版本一致性 + wheel smoke + actionlint）、Security workflow（bandit / pip-audit / gitleaks）、CODE_OF_CONDUCT / CODEOWNERS、双语文档
 
 </details>
@@ -414,7 +414,7 @@ MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py
 
 ## 评测
 
-内置 15 个任务（`src/mini_coding/evals/tasks/*.toml`）。10 个核心任务覆盖：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件、删除未使用函数、按测试新建模块、修复跨包导入。另有 5 个跨文件难题，检查项全部基于行为而非文本匹配：
+内置 16 个任务（`src/mini_coding/evals/tasks/*.toml`）。10 个核心任务覆盖：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件、删除未使用函数、按测试新建模块、修复跨包导入。另有 6 个跨文件/行为难题，检查项全部基于行为而非文本匹配：
 
 | 难题任务 | 考察点 | 行为级检查 |
 | --- | --- | --- |
@@ -423,8 +423,9 @@ MINI_TEST_DOCKER=1 uv run pytest -q tests/test_docker_integration.py
 | `break-import-cycle` | 解除 `models.py` ↔ `serializer.py` 循环导入并保持公有行为 | 测试套件 + `python demo.py` 正常退出 |
 | `fix-config-precedence` | 多文件配置优先级 defaults < file_values < env 根因 | pytest + 运行时优先级断言 |
 | `fix-retry-boundary` | 1-based `attempt >= max_attempts` 重试边界 | pytest + 运行时断言 |
+| `parallel-independent-checks` | 单轮并行发出 3 个各耗时 1.5s 的 bash 调用，再汇总结果 | `result.txt` 内容顺序检查（耗时用于并行/串行消融对比） |
 
-评测集自带质量约束（`tests/test_eval_quality.py`）：每个内置任务在种子工作区上**必须至少失败一个检查项**，避免平凡任务虚高通过率；5 个难题各有一份参考解，用 `FakeProvider` 脚本化跑完 `CodingSession` 完整流程验证可解，全程离线、不花 token。
+评测集自带质量约束（`tests/test_eval_quality.py`）：每个内置任务在种子工作区上**必须至少失败一个检查项**，避免平凡任务虚高通过率；6 个难题各有一份参考解，用 `FakeProvider` 脚本化跑完 `CodingSession` 完整流程验证可解，全程离线、不花 token；其中并行任务参考解同时断言 3 个 1.5s 调用在 4s 内完成，证明并行执行确实生效。
 
 ```bash
 uv run mini eval                                  # rich 表格 + 汇总
@@ -451,46 +452,60 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 3/4 passed  tokens=9436  time=18.10s
 ```
 
-真实模型实测（`deepseek-chat`，2026-12-31，15 个任务，基线见 `docs/eval-baseline-deepseek-chat.json`）：
+真实模型实测（`deepseek-chat`，2026-12-31，16 个任务，基线见 `docs/eval-baseline-deepseek-chat.json`）：
 
 | 任务 | 结果 | 轮数 | tokens | 耗时 | 成本 |
 | --- | --- | --- | --- | --- | --- |
-| `add-function-and-use` | passed | 4 | 6292 | 3.62s | $0.0020 |
-| `add-upper-flag` | passed | 5 | 8904 | 4.88s | $0.0028 |
-| `break-import-cycle` | failed | 8 | 24000 | 11.36s | $0.0074 |
-| `create-config` | passed | 2 | 2708 | 1.42s | $0.0008 |
-| `create-helper-module` | passed | 4 | 6291 | 3.86s | $0.0020 |
-| `fix-boundary-case` | failed | 8 | 17808 | 9.34s | $0.0055 |
-| `fix-cache-expiry` | passed | 7 | 16763 | 10.83s | $0.0053 |
-| `fix-config-precedence` | passed | 5 | 8611 | 4.90s | $0.0027 |
-| `fix-failing-test` | passed | 6 | 10656 | 5.87s | $0.0033 |
-| `fix-import` | passed | 4 | 5961 | 2.88s | $0.0018 |
-| `fix-off-by-one` | passed | 3 | 4196 | 1.83s | $0.0013 |
-| `fix-retry-boundary` | passed | 5 | 8416 | 4.18s | $0.0026 |
-| `remove-unused-function` | passed | 5 | 8565 | 5.32s | $0.0027 |
-| `rename-function` | passed | 5 | 8313 | 4.64s | $0.0027 |
-| `search-and-report` | passed | 3 | 4240 | 1.93s | $0.0013 |
+| `add-function-and-use` | passed | 5 | 7833 | 4.66s | $0.0024 |
+| `add-upper-flag` | passed | 6 | 11847 | 8.92s | $0.0036 |
+| `break-import-cycle` | passed | 6 | 12213 | 11.37s | $0.0038 |
+| `create-config` | passed | 2 | 2735 | 2.75s | $0.0008 |
+| `create-helper-module` | passed | 3 | 5078 | 4.79s | $0.0016 |
+| `fix-boundary-case` | passed | 7 | 14480 | 10.77s | $0.0044 |
+| `fix-cache-expiry` | failed | 8 | 20733 | 12.08s | $0.0063 |
+| `fix-config-precedence` | passed | 5 | 8623 | 5.46s | $0.0027 |
+| `fix-failing-test` | passed | 8 | 16373 | 10.10s | $0.0051 |
+| `fix-import` | passed | 4 | 6094 | 3.19s | $0.0019 |
+| `fix-off-by-one` | passed | 4 | 5822 | 3.99s | $0.0018 |
+| `fix-retry-boundary` | passed | 5 | 8345 | 3.83s | $0.0025 |
+| `parallel-independent-checks` | passed | 3 | 4575 | 4.19s | $0.0014 |
+| `remove-unused-function` | passed | 5 | 8576 | 4.93s | $0.0027 |
+| `rename-function` | passed | 8 | 14454 | 8.27s | $0.0045 |
+| `search-and-report` | passed | 3 | 4238 | 1.72s | $0.0013 |
 
-13/15 passed，总计 141724 tokens、76.86s、**$0.0440**。本轮 `break-import-cycle` 与 `fix-boundary-case` 失败，均为 8 轮 `max_turns` 耗尽（改动本身往往已经正确，但 Agent 没有及时收尾）；新增的 `fix-config-precedence`、`fix-retry-boundary` 均通过。上一轮 13 个任务曾跑到 13/13，同样出现过 12/13，这正是下面用多次重复和消融来量化波动的动机。
+15/16 passed，总计 152019 tokens、101.01s、**$0.0469**。本轮 `fix-cache-expiry` 以 `max_turns` 失败（改动通常已正确但 Agent 没有及时收尾）；`parallel-independent-checks` 3 轮 4.19s 通过。单次全量在不同轮次会在 13/15～16/16 之间波动，下面用重复与消融来量化。
 
 ### 消融与稳定性实测
 
-同一套 15 任务上用 `scripts/run_ablation.py` 跑 5 个变体（`--concurrency 4`，结果见 `docs/ablation-deepseek-chat.json`）：
+16 任务 × 5 变体（`--concurrency 4`；结果见 `docs/ablation-deepseek-chat.json`）：
 
 | 变体 | 运行数 | 通过 | 轮数均值 | tokens 均值 | 耗时均值 | 总成本 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `baseline`（3 次重复） | 45 | 43/45（95.6% ±6.3pp） | 5.3 | 9812 | 5.7s | $0.1376 |
-| `no-compaction` | 15 | 15/15 | 4.9 | 8324 | 4.8s | $0.0384 |
-| `aggressive-compaction`（`context_limit=1400`） | 15 | 15/15 | 4.8 | 8355 | 4.8s | $0.0389 |
-| `sequential-tools` | 15 | 15/15 | 4.8 | 8451 | 5.0s | $0.0395 |
-| `reasoner`（`deepseek-reasoner`） | 15 | 12/15（80.0%） | 5.7 | 11227 | 6.6s | $0.1100 |
+| `baseline`（3 次重复） | 48 | 47/48（97.9% ±2.9pp） | 4.9 | 8600 | 4.8s | $0.1278 |
+| `no-compaction` | 16 | 15/16（93.8%） | 4.8 | 8508 | 4.8s | $0.0418 |
+| `aggressive-compaction`（`context_limit=200`，触发 mid-loop 压缩） | 16 | 11/16（68.8%） | 5.8 | 12361 | 13.6s | $0.0690 |
+| `sequential-tools` | 16 | 15/16（93.8%） | 5.1 | 9473 | 5.9s | $0.0470 |
+| `reasoner`（`deepseek-reasoner`） | 16 | 14/16（87.5%） | 5.5 | 10874 | 6.7s | $0.1134 |
 
-能得出的结论（以及不能得出的结论）：
+**并行工具调用专项消融**（`--filter parallel --variants "baseline:3,sequential-tools:3"`，结果见 `docs/ablation-parallel-deepseek.json`）：
 
-- **稳定性**：baseline 三次重复分别为 15/15、13/15、15/15（1.0 / 0.867 / 1.0，总体 95.6% ±6.3pp）；两次失败均为 `stop_reason=max_turns`（`fix-cache-expiry#2`、`fix-config-precedence#2`）。当前任务集的首要失败模式是「改对了但收不了尾」，不是不会做；单次运行之间 ±6pp 的波动意味着不能拿一次 13/15 或 15/15 当结论。
-- **模型选择（可执行决策）**：`reasoner` 单次成本约 $0.00733（chat 约 $0.00256）≈ **2.9×**，tokens 均值 +36%，通过率 80%（3 个 `max_turns`），在当前 15 个任务上**不值得作为默认模型**；保留作难题备选。
-- **压缩与并行工具（阴性结果，如实记录）**：`no-compaction`、`aggressive-compaction`、`sequential-tools` 与 baseline 差异都落在重复噪声内。原因不是「压缩/并行没用」，而是当前评测测不到：任务都是单 prompt 在 5 轮左右结束，`CodingSession` 的主动压缩只在每次 `prompt()` 开始前检查、不会在工具轮之间触发；任务也很少让模型一次发出多个工具调用。要让这两个维度产生可测差异，需要 mid-loop 压缩钩子、更长的多轮工具任务或专门诱发并行调用的任务——已列入已知限制与下一步。
-- **复现**：`uv run python scripts/run_ablation.py --variants "baseline:3,no-compaction,aggressive-compaction,sequential-tools,reasoner" --concurrency 4 --save docs/ablation-deepseek-chat.json`；也可在 Actions 手动触发 `Real-model evals` workflow（`mode=eval|ablation`，需先配置 `DEEPSEEK_API_KEY` secret，未配置时自动跳过并输出 notice）。
+| 变体 | 运行数 | 通过 | 平均耗时 | 平均 tokens |
+| --- | --- | --- | --- | --- |
+| `baseline`（并行执行工具） | 3 | 3/3 | **4.29s** | 4557 |
+| `sequential-tools`（串行执行工具） | 3 | 3/3 | **7.89s** | 4555 |
+
+能得出的结论：
+
+- **稳定性**：baseline 三次重复分别为 16/16、15/16、16/16（1.0 / 0.9375 / 1.0，总体 97.9% ±2.9pp）；唯一失败 `break-import-cycle#2` 为 `stop_reason=max_turns`。`no-compaction`、`sequential-tools`、`reasoner` 的失败也全部是 `max_turns`——当前任务集的主要失败模式仍是「收不了尾」。
+- **mid-loop 压缩钩子有效，但过激会伤效果**：`CodingSession` 新增内核 `before_turn` 钩子，在第 2 轮起每次请求前按锚定 usage 检查并压缩。`aggressive-compaction`（200 tokens 窗口）实测触发：tokens 均值 +44%（8600→12361）、耗时 +183%（4.8→13.6s）、单次成本 +62%（$0.00266→$0.00431）、通过率从 97.9% 掉到 68.8%（5 个失败全部 `max_turns`）→ 结论：默认阈值保持不变，不要为小任务设置过小上下文窗口。该轮还暴露并修复了 `safe_split_index` 的真实 bug（切分可能把并行工具结果和对应 tool_call 拆开，导致摘要请求 400），已补回归测试。
+- **并行工具调用现在可测**：专项任务里 3 个各 sleep 1.5s 的独立 bash 调用，并行 4.29s vs 串行 7.89s（省下约 3.6s ≈ 2×1.5s），tokens/成本/通过率一致；16 任务全量里 `sequential-tools` 与 baseline 的通过率差异（93.8% vs 97.9%）落在重复噪声内。结论：并行调度在能产生并行工具调用时收益明确，应保持默认开启。
+- **模型选择**：`reasoner` 通过率 87.5%（2 个 `max_turns`），tokens +26%，单次成本约 $0.00709 vs chat $0.00266（≈**2.7×**）→ 在当前任务集上仍不值得作为默认模型。
+- **复现**：
+  ```bash
+  uv run python scripts/run_ablation.py --variants "baseline:3,no-compaction,aggressive-compaction,sequential-tools,reasoner" --concurrency 4
+  uv run python scripts/run_ablation.py --filter parallel --variants "baseline:3,sequential-tools:3" --concurrency 2
+  ```
+  也可在 Actions 手动触发 `Real-model evals` workflow（`mode=eval|ablation`，需 `DEEPSEEK_API_KEY` secret，缺失时自动跳过）。
 
 任务文件格式：
 
@@ -567,7 +582,7 @@ uv build
 make gate
 ```
 
-测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server，`tests/test_e2e.py` 用真实 CLI 子进程 + 本地 mock SSE Server，`tests/test_path_safety.py` 覆盖 symlink 逃逸边界，`tests/test_eval_quality.py` 守护评测集本身的有效性，`tests/test_ablation.py` 覆盖消融编排/方差/渲染/JSON，`tests/test_sandbox.py`、`tests/test_context_recovery.py`、`tests/test_observability.py`、`tests/test_event_contract.py` 分别钉住沙箱后端参数与回收、锚定核算与溢出恢复、计时/定价/缓存亲和、事件与消息线格式契约。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 90%；CI 在 Ubuntu / Windows / macOS 上用 Python 3.12 跑完整门禁，并在三平台用 Python 3.13 跑 lint / format / mypy / pytest。
+测试不访问网络：Provider 用 httpx `MockTransport` 构造 SSE，循环与子 Agent 用 `FakeProvider`，MCP 测试启动本地临时 Python 脚本作为 Server，`tests/test_e2e.py` 用真实 CLI 子进程 + 本地 mock SSE Server，`tests/test_path_safety.py` 覆盖 symlink 逃逸边界，`tests/test_eval_quality.py` 守护评测集本身的有效性，`tests/test_ablation.py` 覆盖消融编排/方差/渲染/JSON，`tests/test_compaction.py` 覆盖 mid-loop 压缩与 `safe_split_index` 并行工具结果边界，`tests/test_sandbox.py`、`tests/test_context_recovery.py`、`tests/test_observability.py`、`tests/test_event_contract.py` 分别钉住沙箱后端参数与回收、锚定核算与溢出恢复、计时/定价/缓存亲和、事件与消息线格式契约。`mypy` 严格检查 `src` 与 `tests`，覆盖率门槛为 90%；CI 在 Ubuntu / Windows / macOS 上用 Python 3.12 跑完整门禁，并在三平台用 Python 3.13 跑 lint / format / mypy / pytest。
 
 可选安装 pre-commit（提交时运行 ruff/mypy，推送前运行 pytest）：
 
@@ -627,7 +642,7 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 - [x] 0.8.0 借鉴 tau：Docker 沙箱执行后端、Provider usage 锚定的上下文核算与溢出自愈、TTFT/TPS/成本可观测、`prompt_cache_key` 会话亲和、错误归因、根 `AGENTS.md` 与事件契约测试
 - [x] 0.8.0 已发布（tag v0.8.0 + GitHub Release；PyPI 待 trusted publisher 配置）
 - [x] 评测升级为决策证据：15 任务、评测改走 `CodingSession`、消融/重复性 runner 与真实消融基线（reasoner 2.9× 成本且 80% 通过率）、手动 `Real-model evals` workflow
-- [ ] 让压缩/并行工具消融可测：mid-loop 压缩钩子、更长多轮工具任务与诱发并行调用的任务
+- [x] 让压缩/并行工具消融可测：内核 `before_turn` 钩子 + mid-loop 压缩、并行工具任务与专项消融（并行 4.29s vs 串行 7.89s）、修复 `safe_split_index` 并行结果拆分 bug
 - [ ] 若继续演进：Anthropic 原生 Provider、发布 0.9.0 与 PyPI 首发
 - [ ] 若继续演进：可选的 Anthropic 原生 Provider、容器化受限执行后端、真实 tokenizer 与成本统计
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
@@ -678,8 +693,8 @@ mini-agent/
 │       ├── system_prompt.py   # 系统提示词拼装
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
-│       └── evals/             # 评测：models / loader / runner / ablation / 15 个内置任务（10 核心 + 5 难题）
-├── tests/                     # 475 个 pytest 用例（含真实 CLI 子进程 E2E）
+│       └── evals/             # 评测：models / loader / runner / ablation / 16 个内置任务（10 核心 + 6 行为难题）
+├── tests/                     # 483 个 pytest 用例（含真实 CLI 子进程 E2E）
 │   ├── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
 │   ├── test_doctor.py         # mini doctor 各状态与 --json
 │   ├── test_e2e.py            # 子进程 + 本地 mock SSE Server
@@ -697,8 +712,9 @@ mini-agent/
 ├── docs/
 │   ├── design.md              # 设计说明与取舍（含核心决策速查）
 │   ├── demo.svg               # README 终端演示（可复现）
-│   ├── eval-baseline-deepseek-chat.json  # deepseek-chat 15 任务基线（13/15，含 cost_usd）
-│   └── ablation-deepseek-chat.json       # 5 变体消融与重复性结果
+│   ├── eval-baseline-deepseek-chat.json  # deepseek-chat 16 任务基线（15/16，含 cost_usd）
+│   ├── ablation-deepseek-chat.json       # 5 变体消融与重复性结果（16 任务）
+│   └── ablation-parallel-deepseek.json   # 并行 vs 串行工具专项消融
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml

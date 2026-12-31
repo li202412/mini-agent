@@ -1,0 +1,13 @@
+[task]
+id = "parallel-independent-checks"
+prompt = "Run these three independent commands as three parallel bash tool calls in the SAME assistant turn (do not run them one after another in separate turns): `python slow_a.py`, `python slow_b.py`, `python slow_c.py`. Each prints one word. Then write the three words in order (a, b, c), one per line, to result.txt and finish."
+max_turns = 6
+
+[files]
+"slow_a.py" = "import time\n\ntime.sleep(1.5)\nprint(\"alpha\")\n"
+"slow_b.py" = "import time\n\ntime.sleep(1.5)\nprint(\"bravo\")\n"
+"slow_c.py" = "import time\n\ntime.sleep(1.5)\nprint(\"charlie\")\n"
+
+[[checks]]
+type = "command_succeeds"
+command = "python -c \"lines = [line.strip() for line in open('result.txt', encoding='utf-8') if line.strip()]; assert lines == ['alpha', 'bravo', 'charlie'], lines\""

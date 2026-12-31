@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 from pathlib import Path
 
 from rich.console import Console
@@ -107,6 +107,8 @@ class CodingSession:
         self.prompts = list(prompts)
         self.mcp_clients = list(mcp_clients)
         self._anchor: ContextAnchor | None = None
+        self._pending_compaction_usage: Usage | None = None
+        self.harness.config.before_turn = self._before_turn
 
     @classmethod
     async def create(
@@ -298,6 +300,10 @@ class CodingSession:
                                 compaction_usage + usage if usage is not None else compaction_usage
                             )
                             compaction_usage = None
+                        if self._pending_compaction_usage is not None:
+                            pending = self._pending_compaction_usage
+                            self._pending_compaction_usage = None
+                            usage = pending + usage if usage is not None else pending
                         self.tracker.record_turn(usage)
                         self._update_anchor(event.usage)
                         yield TurnFinished(turn=event.turn, usage=usage)
@@ -314,6 +320,9 @@ class CodingSession:
                     yield event
             finally:
                 await stream.aclose()
+                if self._pending_compaction_usage is not None:
+                    self.tracker.add(self._pending_compaction_usage)
+                    self._pending_compaction_usage = None
                 self.repair()
             if not overflowed:
                 return
@@ -387,6 +396,50 @@ class CodingSession:
         close_provider = getattr(self.provider, "aclose", None)
         if callable(close_provider):
             await close_provider()
+
+    async def _before_turn(self, turn: int) -> AsyncIterator[AgentEvent]:
+        """Compact between tool turns when the anchored context nears its limit.
+
+        The first turn is covered by the pre-prompt compaction check in
+        :meth:`prompt`; later turns are where long single-prompt tool loops
+        would otherwise grow without bound.
+        """
+        if turn <= 1:
+            return
+        messages = self.harness.messages
+        if not needs_compaction(
+            messages,
+            settings=self.settings,
+            system_prompt=self.harness.config.system_prompt,
+            tools=self.tools.schemas(),
+            anchor=self._anchor,
+        ):
+            return
+        yield CompactionStarted(tokens_before=estimate_history_tokens(messages))
+        try:
+            compacted = await compact_history(
+                messages,
+                provider=self.provider,
+                settings=self.settings,
+                cancel=CancelToken(),
+            )
+        except (ProviderError, CompactionError) as exc:
+            yield AgentError(f"compaction failed: {exc}")
+            return
+        if compacted is None:
+            return
+        self._apply_compaction(compacted)
+        if compacted.usage is not None:
+            self._pending_compaction_usage = (
+                compacted.usage
+                if self._pending_compaction_usage is None
+                else self._pending_compaction_usage + compacted.usage
+            )
+        yield CompactionFinished(
+            tokens_before=compacted.tokens_before,
+            tokens_after=compacted.tokens_after,
+            removed=compacted.removed,
+        )
 
     def _update_anchor(self, usage: Usage | None) -> None:
         """Anchor context accounting to the latest successful provider response."""
