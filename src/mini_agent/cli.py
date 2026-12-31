@@ -11,15 +11,17 @@ from rich.console import Console
 
 from mini_agent import __version__
 from mini_agent.cancel import CancelToken
+from mini_agent.compaction import CompactionError, compact_history
 from mini_agent.config import (
     DEFAULT_BASE_URL,
     ConfigError,
     Settings,
     load_settings,
 )
+from mini_agent.events import CompactionFinished, CompactionStarted
 from mini_agent.loop import repair_tool_history, run_turn
 from mini_agent.messages import Message
-from mini_agent.provider import OpenAICompatibleProvider, Provider
+from mini_agent.provider import OpenAICompatibleProvider, Provider, ProviderError
 from mini_agent.render import Renderer
 from mini_agent.session import (
     Session,
@@ -49,6 +51,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="resume the most recent session",
     )
     parser.add_argument("--max-turns", type=int, help="maximum model turns per prompt")
+    parser.add_argument("--context-limit", type=int, help="context budget in tokens")
+    parser.add_argument(
+        "--no-compact",
+        action="store_true",
+        help="disable automatic context compaction",
+    )
     parser.add_argument("--no-session", action="store_true", help="do not persist messages")
     parser.add_argument("--version", action="version", version=f"mini-agent {__version__}")
     return parser
@@ -104,6 +112,8 @@ def _run_once(
             cancel=cancel,
             on_message=session.append if session is not None else None,
         ):
+            if isinstance(event, CompactionFinished) and session is not None:
+                session.rewrite(history)
             renderer.render(event)
 
     try:
@@ -114,6 +124,39 @@ def _run_once(
         if session is not None:
             session.rewrite(repaired)
         renderer.console.print("\n[yellow]cancelled[/]")
+
+
+def _compact(
+    history: list[Message],
+    *,
+    provider: Provider,
+    settings: Settings,
+    session: Session | None,
+    renderer: Renderer,
+) -> None:
+    cancel = CancelToken()
+
+    async def drive() -> None:
+        result = await compact_history(history, provider=provider, settings=settings, cancel=cancel)
+        if result is None:
+            renderer.console.print("[dim]nothing to compact[/]")
+            return
+        history[:] = result.messages
+        if session is not None:
+            session.rewrite(history)
+        renderer.render(CompactionStarted(tokens_before=result.tokens_before))
+        renderer.render(
+            CompactionFinished(
+                tokens_before=result.tokens_before,
+                tokens_after=result.tokens_after,
+                removed=result.removed,
+            )
+        )
+
+    try:
+        asyncio.run(drive())
+    except (ProviderError, CompactionError) as exc:
+        renderer.console.print(f"[red]error:[/] compaction failed: {exc}")
 
 
 def main(
@@ -129,6 +172,8 @@ def main(
             base_url=args.base_url,
             workspace=args.cwd,
             max_turns=args.max_turns,
+            context_limit=args.context_limit,
+            compaction_enabled=not args.no_compact,
         )
         factory = provider_factory or _default_provider
         provider = factory(settings)
@@ -174,6 +219,15 @@ def main(
             continue
         if line in {"exit", "quit", "/exit", "/quit"}:
             return 0
+        if line == "/compact":
+            _compact(
+                history,
+                provider=provider,
+                settings=settings,
+                session=session,
+                renderer=renderer,
+            )
+            continue
         _run_once(
             line,
             history=history,

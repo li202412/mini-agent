@@ -6,12 +6,20 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 
 from mini_agent.cancel import CancelToken
+from mini_agent.compaction import (
+    CompactionError,
+    compact_history,
+    estimate_history_tokens,
+    needs_compaction,
+)
 from mini_agent.config import Settings
 from mini_agent.events import (
     AgentError,
     AgentEvent,
     AgentFinished,
     AssistantMessageDone,
+    CompactionFinished,
+    CompactionStarted,
     ProviderDone,
     TextDelta,
     ThinkingDelta,
@@ -96,6 +104,23 @@ async def run_turn(
         if cancel.cancelled:
             yield AgentFinished("cancelled")
             return
+
+        if needs_compaction(history, settings=settings, tools=tools.schemas()):
+            yield CompactionStarted(tokens_before=estimate_history_tokens(history))
+            try:
+                compacted = await compact_history(
+                    history, provider=provider, settings=settings, cancel=cancel
+                )
+            except (ProviderError, CompactionError) as exc:
+                yield AgentError(f"compaction failed: {exc}")
+                compacted = None
+            if compacted is not None:
+                history[:] = compacted.messages
+                yield CompactionFinished(
+                    tokens_before=compacted.tokens_before,
+                    tokens_after=compacted.tokens_after,
+                    removed=compacted.removed,
+                )
 
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []

@@ -10,6 +10,9 @@ from pathlib import Path
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-4o-mini"
 DEFAULT_MAX_TURNS = 12
+DEFAULT_CONTEXT_LIMIT = 128_000
+DEFAULT_COMPACT_THRESHOLD = 0.8
+MIN_KEEP_TOKENS = 64
 DEFAULT_SYSTEM_PROMPT = """\
 You are mini, a concise coding assistant working inside the user's project directory.
 Use the available tools to read, edit, and run code instead of guessing.
@@ -30,12 +33,34 @@ class Settings:
     workspace: Path = field(default_factory=Path.cwd)
     max_turns: int = DEFAULT_MAX_TURNS
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
+    context_limit: int = DEFAULT_CONTEXT_LIMIT
+    compact_threshold: float = DEFAULT_COMPACT_THRESHOLD
+    compact_keep_tokens: int | None = None
+    compaction_enabled: bool = True
 
     def __post_init__(self) -> None:
         if self.max_turns < 1:
             raise ConfigError("max_turns must be at least 1")
+        if self.context_limit < 1:
+            raise ConfigError("context_limit must be at least 1")
+        if not 0 < self.compact_threshold <= 1:
+            raise ConfigError("compact_threshold must be in (0, 1]")
+        if self.compact_keep_tokens is not None and self.compact_keep_tokens < 1:
+            raise ConfigError("compact_keep_tokens must be at least 1")
         object.__setattr__(self, "workspace", Path(self.workspace).expanduser().resolve())
         object.__setattr__(self, "base_url", self.base_url.rstrip("/"))
+
+    @property
+    def trigger_tokens(self) -> int:
+        """Estimated request size at which automatic compaction kicks in."""
+        return int(self.context_limit * self.compact_threshold)
+
+    @property
+    def keep_tokens(self) -> int:
+        """How many recent tokens compaction keeps verbatim."""
+        if self.compact_keep_tokens is not None:
+            return self.compact_keep_tokens
+        return max(MIN_KEEP_TOKENS, self.context_limit // 5)
 
 
 def load_settings(
@@ -45,6 +70,8 @@ def load_settings(
     model: str | None = None,
     workspace: Path | None = None,
     max_turns: int | None = None,
+    context_limit: int | None = None,
+    compaction_enabled: bool = True,
     env: Mapping[str, str] | None = None,
 ) -> Settings:
     """Build settings from explicit values, falling back to environment variables."""
@@ -54,10 +81,20 @@ def load_settings(
     )
     resolved_base = base_url or environment.get("MINI_BASE_URL") or DEFAULT_BASE_URL
     resolved_model = model or environment.get("MINI_MODEL") or DEFAULT_MODEL
+    resolved_limit = context_limit
+    if resolved_limit is None:
+        raw_limit = environment.get("MINI_CONTEXT_LIMIT")
+        if raw_limit:
+            try:
+                resolved_limit = int(raw_limit)
+            except ValueError as exc:
+                raise ConfigError(f"invalid MINI_CONTEXT_LIMIT: {raw_limit!r}") from exc
     return Settings(
         api_key=resolved_key,
         base_url=resolved_base,
         model=resolved_model,
         workspace=(workspace or Path.cwd()),
         max_turns=max_turns if max_turns is not None else DEFAULT_MAX_TURNS,
+        context_limit=resolved_limit if resolved_limit is not None else DEFAULT_CONTEXT_LIMIT,
+        compaction_enabled=compaction_enabled,
     )

@@ -1,0 +1,176 @@
+"""Context compaction: estimate token usage and summarize older messages."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from mini_agent.cancel import CancelToken
+from mini_agent.config import Settings
+from mini_agent.events import ProviderDone, TextDelta
+from mini_agent.messages import (
+    AssistantMessage,
+    Message,
+    ToolResultMessage,
+    UserMessage,
+)
+from mini_agent.provider import Provider
+
+SUMMARY_SYSTEM_PROMPT = """\
+You summarize a coding-agent conversation so the agent can keep working with less context.
+Capture, in concise bullet points: the user's goals and constraints, decisions made, files \
+read or changed and the key facts about them, commands run and their outcomes, and any \
+unfinished tasks. Do not invent details and do not call tools. Output only the summary."""
+
+SUMMARY_HEADER = "[Summary of earlier conversation]\n"
+
+
+class CompactionError(RuntimeError):
+    """Raised when a summary cannot be produced."""
+
+
+def estimate_tokens(text: str) -> int:
+    """Rough token estimate: ASCII ~4 chars per token, other scripts ~1 token per char."""
+    if not text:
+        return 0
+    ascii_chars = sum(1 for char in text if ord(char) < 128)
+    return math.ceil(ascii_chars / 4) + (len(text) - ascii_chars)
+
+
+def estimate_message_tokens(message: Message) -> int:
+    """Estimate the tokens one message occupies in the request payload."""
+    overhead = 4
+    if isinstance(message, UserMessage):
+        return overhead + estimate_tokens(message.content)
+    if isinstance(message, AssistantMessage):
+        total = overhead + estimate_tokens(message.content)
+        for call in message.tool_calls:
+            arguments = json.dumps(call.arguments, ensure_ascii=False)
+            total += 8 + estimate_tokens(call.name) + estimate_tokens(arguments)
+        return total
+    if isinstance(message, ToolResultMessage):
+        return overhead + estimate_tokens(message.content)
+    raise TypeError(f"unknown message type: {type(message)!r}")
+
+
+def estimate_history_tokens(messages: Sequence[Message]) -> int:
+    return sum(estimate_message_tokens(message) for message in messages)
+
+
+def estimate_context_tokens(
+    messages: Sequence[Message],
+    *,
+    system_prompt: str = "",
+    tools: Sequence[dict[str, object]] = (),
+) -> int:
+    """Estimate everything sent to the model in one request."""
+    total = estimate_tokens(system_prompt) + estimate_history_tokens(messages)
+    if tools:
+        total += estimate_tokens(json.dumps(list(tools), ensure_ascii=False))
+    return total
+
+
+def _has_tool_calls(message: Message) -> bool:
+    return isinstance(message, AssistantMessage) and bool(message.tool_calls)
+
+
+def safe_split_index(messages: Sequence[Message], keep_tokens: int) -> int:
+    """Return the index where the verbatim tail starts.
+
+    Walks back from the newest message until ``keep_tokens`` is covered, then
+    moves the split point earlier if it would separate a tool call from its
+    results.
+    """
+    kept = 0
+    split = len(messages)
+    while split > 0 and kept < keep_tokens:
+        split -= 1
+        kept += estimate_message_tokens(messages[split])
+    while split > 0 and _has_tool_calls(messages[split - 1]):
+        split -= 1
+    return split
+
+
+def needs_compaction(
+    messages: Sequence[Message],
+    *,
+    settings: Settings,
+    tools: Sequence[dict[str, object]] = (),
+) -> bool:
+    """Whether the request is close enough to the context limit to compact."""
+    if not settings.compaction_enabled or len(messages) < 2:
+        return False
+    total = estimate_context_tokens(messages, system_prompt=settings.system_prompt, tools=tools)
+    return total >= settings.trigger_tokens
+
+
+def summary_message(summary: str) -> UserMessage:
+    return UserMessage(content=f"{SUMMARY_HEADER}{summary.strip()}")
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionResult:
+    """Outcome of one compaction pass."""
+
+    messages: list[Message]
+    summary: str
+    removed: int
+    tokens_before: int
+    tokens_after: int
+
+
+async def summarize_messages(
+    messages: Sequence[Message],
+    *,
+    provider: Provider,
+    cancel: CancelToken,
+) -> str:
+    """Ask the model for a compact summary of ``messages``."""
+    parts: list[str] = []
+    async for event in provider.stream(
+        list(messages),
+        system_prompt=SUMMARY_SYSTEM_PROMPT,
+        tools=[],
+        cancel=cancel,
+    ):
+        if isinstance(event, TextDelta):
+            parts.append(event.text)
+        elif isinstance(event, ProviderDone):
+            break
+    summary = "".join(parts).strip()
+    if not summary:
+        raise CompactionError("model returned an empty summary")
+    return summary
+
+
+async def compact_history(
+    messages: Sequence[Message],
+    *,
+    provider: Provider,
+    settings: Settings,
+    cancel: CancelToken,
+    keep_tokens: int | None = None,
+) -> CompactionResult | None:
+    """Replace older messages with a model-written summary.
+
+    The newest messages (covering ``keep_tokens``) stay verbatim. Returns
+    ``None`` when nothing can be safely compacted.
+    """
+    budget = settings.keep_tokens if keep_tokens is None else keep_tokens
+    split = safe_split_index(messages, budget)
+    if split == 0:
+        return None
+    older = list(messages[:split])
+    recent = list(messages[split:])
+    tokens_before = estimate_history_tokens(messages)
+    summary = await summarize_messages(older, provider=provider, cancel=cancel)
+    compacted: list[Message] = [summary_message(summary), *recent]
+    return CompactionResult(
+        messages=compacted,
+        summary=summary,
+        removed=len(older),
+        tokens_before=tokens_before,
+        tokens_after=estimate_history_tokens(compacted),
+    )

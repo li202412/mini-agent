@@ -65,6 +65,18 @@ class TurnFinished:
 
 
 @dataclass(frozen=True, slots=True)
+class CompactionStarted:
+    tokens_before: int
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionFinished:
+    tokens_before: int
+    tokens_after: int
+    removed: int
+
+
+@dataclass(frozen=True, slots=True)
 class AgentError:
     message: str
 
@@ -86,6 +98,8 @@ AgentEvent = (
     | ToolStarted
     | ToolFinished
     | TurnFinished
+    | CompactionStarted
+    | CompactionFinished
     | AgentError
     | AgentFinished
 )

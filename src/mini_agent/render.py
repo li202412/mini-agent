@@ -12,6 +12,8 @@ from mini_agent.events import (
     AgentEvent,
     AgentFinished,
     AssistantMessageDone,
+    CompactionFinished,
+    CompactionStarted,
     TextDelta,
     ThinkingDelta,
     ToolFinished,
@@ -56,6 +58,14 @@ class Renderer:
             )
         elif isinstance(event, AssistantMessageDone):
             self._end_line()
+        elif isinstance(event, CompactionStarted):
+            self._end_line()
+            self.console.print(f"[dim]compacting context (~{event.tokens_before} tokens)...[/]")
+        elif isinstance(event, CompactionFinished):
+            self.console.print(
+                f"[dim]compacted context: {event.tokens_before} -> {event.tokens_after} tokens "
+                f"({event.removed} messages summarized)[/]"
+            )
         elif isinstance(event, AgentError):
             self._end_line()
             self.console.print(f"[red]error:[/] {escape(event.message)}")

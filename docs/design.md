@@ -6,22 +6,23 @@
 
 **目标**
 
-- 用约 1100 行 Python 实现一个能实际干活的 Coding Agent 最小闭环
+- 用约 1400 行 Python 实现一个能实际干活的 Coding Agent 最小闭环
 - 每个模块只做一件事，依赖方向清晰，方便单测
-- 流式输出、工具调用、取消、会话恢复这些“生产可用”的边界都要有
+- 流式输出、工具调用、取消、会话恢复、上下文压缩这些“生产可用”的边界都要有
 
 **非目标（v1 不做）**
 
 - 多 Provider 适配（先只做 OpenAI 兼容协议，覆盖大多数模型服务）
 - 扩展系统 / 插件 / Skills（复杂度和收益不匹配）
 - 完整 TUI（先用 rich + 命令行 REPL）
-- 上下文压缩、重试退避（放在路线图，保持 v1 简单）
+- 重试退避（放在路线图，保持 v1 简单）
 
 ## 模块边界
 
 ```
 cli.py ──▶ loop.py ──▶ provider.py（协议）
-   │          │
+   │          │  │
+   │          │  └──▶ compaction.py ──▶ provider.py / messages.py
    │          ├──▶ tools/（协议 + 实现）
    │          └──▶ messages.py / events.py
    └──▶ session.py / render.py / config.py
@@ -30,6 +31,7 @@ cli.py ──▶ loop.py ──▶ provider.py（协议）
 - `loop.py` 不关心模型是哪家、UI 长什么样，只依赖 `Provider` 和 `ToolRegistry` 协议
 - `provider.py` 只负责把流式响应变成 `ProviderEvent`，不碰工具执行
 - `tools/` 只接收参数字典和 `ToolContext`，不依赖 CLI
+- `compaction.py` 只做 token 估算与“旧消息 → 摘要”的替换，不直接写会话文件
 - 事件用 frozen dataclass，前端用 `isinstance` 分发
 
 ## 关键取舍
@@ -73,6 +75,15 @@ OpenAI 流式协议里 `tool_calls[].function.arguments` 是按片段下发的�
 
 消息模型就是普通 dataclass，`to_dict` / `from_dict` 手写，显式且无魔法；配合 `mypy --strict` 已经能保证字段类型。少一个依赖，也更容易读。
 
+### 7. 上下文压缩：估算 + 摘要 + 安全切分点
+
+- **token 估算**不引入 tokenizer：ASCII 按 4 字符/token、非 ASCII 按 1 字符/token，再加每条消息的固定开销与工具 schema 的 JSON 长度。目的不是精确计费，而是给出稳定、可测的预算信号
+- **触发时机**在循环每次请求模型之前：`system prompt + 工具 schema + 历史` 估算值达到 `context_limit × 0.8` 时自动压缩，因此工具结果撑爆上下文也能在下一轮请求前被处理
+- **切分规则**从最新消息往前累计到 `keep_tokens` 为止，若切分点落在 assistant(tool_calls) 与其 tool 结果之间，则继续往前挪，保证留下的历史合法；切不出任何可压缩内容时返回 `None`，不调用模型
+- **摘要方式**复用 `Provider.stream`，用单独的摘要 system prompt、`tools=[]` 让模型把旧消息写成要点；结果作为一条 user 消息放回历史开头（而不是 system，避免破坏“system prompt 固定”的假设）
+- **可观测**：循环发出 `CompactionStarted` / `CompactionFinished(tokens_before, tokens_after, removed)` 事件，前端渲染压缩前后 token 数；会话文件在压缩完成后原子重写，避免旧消息继续堆积
+- **降级**：摘要请求失败或返回空摘要只发一条 `AgentError`，不终止当前轮次，继续用原历史请求模型
+
 ## 错误处理约定
 
 - 工具的业务错误（文件不存在、替换不唯一、命令非零退出、超时）作为 `ToolResult(is_error=True)` 返回给模型，让模型自己修正
@@ -82,8 +93,7 @@ OpenAI 流式协议里 `tool_calls[].function.arguments` 是按片段下发的�
 
 ## 后续可以怎么演进
 
-1. **上下文压缩**：按 token 估算超阈值时，把旧消息摘要成一条 system/assistant 消息，保留最近 N 条
-2. **命令审批**：bash 执行前按白名单/危险模式匹配，需用户确认或直接拒绝
-3. **重试**：对 429/5xx 做指数退避，尊重 `Retry-After`
-4. **并行工具调用**：同一轮多个 tool_call 在无依赖时并发执行，注意取消与结果顺序
-5. **评测**：准备若干小任务，统计成功率、token 消耗、耗时，对比模型/提示词/压缩策略
+1. **命令审批**：bash 执行前按白名单/危险模式匹配，需用户确认或直接拒绝
+2. **重试**：对 429/5xx 做指数退避，尊重 `Retry-After`
+3. **并行工具调用**：同一轮多个 tool_call 在无依赖时并发执行，注意取消与结果顺序
+4. **评测**：准备若干小任务，统计成功率、token 消耗、耗时，对比模型/提示词/压缩策略

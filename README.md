@@ -1,8 +1,8 @@
 # mini-agent
 
-一个从零写的极简 Python Coding Agent：流式调用 OpenAI 兼容模型，循环执行 `read` / `write` / `edit` / `bash` 工具，把会话以 append-only JSONL 持久化，并支持 Ctrl+C 取消。
+一个从零写的极简 Python Coding Agent：流式调用 OpenAI 兼容模型，循环执行 `read` / `write` / `edit` / `bash` 工具，把会话以 append-only JSONL 持久化，支持上下文自动压缩与 Ctrl+C 取消。
 
-源码约 1100 行（不含测试，测试约 580 行），目标是**小而完整、每一行都能讲清楚**。
+源码约 1400 行（不含测试，测试约 800 行），目标是**小而完整、每一行都能讲清楚**。
 
 > 设计思想参考了 Pi / Tau 的架构（Agent 循环、流式事件、工具协议、会话持久化），代码为独立实现，未复制上游源码。
 
@@ -14,7 +14,8 @@
 - **取消传播**：取消令牌贯穿 Provider 流、工具执行；取消时为未完成工具调用补齐结果，保证历史合法
 - **会话持久化**：append-only JSONL（header + message 记录），支持 `--session` 续聊、`--continue` 恢复最近会话、崩溃残留行容错
 - **工具历史修复**：`repair_tool_history` 自动丢弃孤儿结果、为中断的调用补错误结果
-- **可测试性**：`FakeProvider` 确定性重放事件流；httpx `MockTransport` 测 SSE 解析；30+ 用例
+- **上下文压缩**：按 token 估算请求大小，超过阈值时让模型把旧消息摘要成一条消息、保留最近对话原文；切分点不会拆开 tool_call 与其结果；支持 `/compact` 手动触发
+- **可测试性**：`FakeProvider` 确定性重放事件流；httpx `MockTransport` 测 SSE 解析；40+ 用例
 
 ## 架构
 
@@ -43,7 +44,8 @@
 | `messages.py` | 消息模型（user / assistant / tool）与 OpenAI 线格式转换 |
 | `events.py` | Provider 事件与 Agent 事件定义 |
 | `provider.py` | `Provider` 协议、OpenAI 兼容流式实现、`FakeProvider` |
-| `loop.py` | Agent 循环、工具调度、取消竞速、历史修复 |
+| `loop.py` | Agent 循环、工具调度、取消竞速、历史修复、自动压缩触发 |
+| `compaction.py` | token 估算、安全切分点、调用模型生成摘要并替换旧消息 |
 | `tools/` | 工具协议、注册表、文件与 shell 工具 |
 | `session.py` | JSONL 会话读写与原子重写 |
 | `cancel.py` | 取消令牌 |
@@ -61,7 +63,7 @@ export OPENAI_API_KEY=sk-...        # PowerShell: $env:OPENAI_API_KEY = "sk-..."
 # 单次执行
 uv run mini "解释一下这个项目的结构"
 
-# 交互式对话（输入 exit / quit 退出）
+# 交互式对话（输入 /compact 手动压缩上下文，exit / quit 退出）
 uv run mini
 
 # 指定模型 / 工作目录 / 会话文件
@@ -85,6 +87,7 @@ uv run mini "帮我写一个快排"
 | `OPENAI_API_KEY` / `MINI_API_KEY` | API Key（`MINI_API_KEY` 优先） | 无 |
 | `MINI_BASE_URL` | OpenAI 兼容接口地址 | `https://api.openai.com/v1` |
 | `MINI_MODEL` | 模型名 | `gpt-4o-mini` |
+| `MINI_CONTEXT_LIMIT` | 上下文窗口 token 预算（超过 80% 自动压缩） | `128000` |
 
 ### 命令行参数
 
@@ -96,6 +99,8 @@ uv run mini "帮我写一个快排"
 | `--session PATH` | 指定会话文件（不存在则创建） |
 | `--continue` | 恢复最近的会话 |
 | `--max-turns N` | 每次提问最大模型轮数（默认 12） |
+| `--context-limit N` | 上下文 token 预算（覆盖 `MINI_CONTEXT_LIMIT`） |
+| `--no-compact` | 关闭自动上下文压缩 |
 | `--no-session` | 不落盘 |
 | `--version` | 版本 |
 
@@ -121,7 +126,7 @@ uv run mini "帮我写一个快排"
 
 - 每条消息追加后 `flush + fsync`
 - 加载时容忍最后一行被截断（崩溃残留），中间损坏则报错
-- `rewrite()` 用临时文件 + `os.replace` 原子重写（用于历史修复）
+- `rewrite()` 用临时文件 + `os.replace` 原子重写（用于历史修复与压缩后落盘）
 
 ## 开发
 
@@ -137,7 +142,7 @@ uv run mypy
 
 ## 路线图
 
-- [ ] 上下文自动压缩（token 估算 + 摘要）
+- [x] 上下文自动压缩（token 估算 + 摘要）
 - [ ] 命令审批 / 白名单（bash 执行前确认）
 - [ ] 简单 TUI（Textual）或更好的 diff 展示
 - [ ] 重试与退避（429 / 5xx）
@@ -155,6 +160,7 @@ mini-agent/
 │   ├── events.py       # 事件定义
 │   ├── provider.py     # Provider 协议 + OpenAI 兼容实现 + FakeProvider
 │   ├── loop.py         # Agent 循环 + 历史修复
+│   ├── compaction.py   # token 估算 + 上下文压缩
 │   ├── session.py      # JSONL 会话
 │   ├── render.py       # rich 渲染
 │   └── tools/          # 工具（fs / shell）
