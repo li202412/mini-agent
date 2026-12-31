@@ -79,6 +79,7 @@ async def run_agent_loop(
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
         usage: Usage | None = None
+        finish_reason: str | None = None
         try:
             async for event in provider.stream(
                 messages,
@@ -96,6 +97,7 @@ async def run_agent_loop(
                 elif isinstance(event, ProviderDone):
                     if event.usage is not None:
                         usage = event.usage if usage is None else usage + event.usage
+                    finish_reason = event.finish_reason
                     continue
         except ProviderError as exc:
             yield AgentError(str(exc))
@@ -124,7 +126,7 @@ async def run_agent_loop(
                     yield TurnFinished(turn, usage=usage)
                     continue
             yield TurnFinished(turn, usage=usage)
-            yield AgentFinished("completed")
+            yield AgentFinished("completed", finish_reason=finish_reason)
             return
 
         calls_by_id = {call.id: call for call in tool_calls}

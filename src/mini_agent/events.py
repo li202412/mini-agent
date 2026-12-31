@@ -67,9 +67,11 @@ class AgentFinished:
     """Terminal event for one user prompt.
 
     ``stop_reason`` is one of ``completed``, ``cancelled``, ``max_turns``, ``error``.
+    ``finish_reason`` mirrors the provider's final ``finish_reason`` when completed.
     """
 
     stop_reason: str
+    finish_reason: str | None = None
 
 
 AgentEvent = (

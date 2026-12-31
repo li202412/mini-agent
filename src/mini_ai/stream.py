@@ -93,6 +93,12 @@ async def parse_stream(
         if data == "[DONE]":
             break
         chunk = parse_chunk(data)
+        error = chunk.get("error")
+        if error is not None:
+            message = (
+                (error.get("message") or str(error)) if isinstance(error, dict) else str(error)
+            )
+            raise ProviderError(f"stream error: {message}", retryable=False)
         usage = parse_usage(chunk.get("usage")) or usage
         choices = chunk.get("choices")
         if not isinstance(choices, list) or not choices:

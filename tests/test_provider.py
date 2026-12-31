@@ -267,6 +267,24 @@ async def test_stream_raises_on_invalid_tool_arguments() -> None:
             pass
 
 
+async def test_stream_raises_on_sse_error_field() -> None:
+    body = 'data: {"error":{"message":"quota exceeded"}}\n\ndata: [DONE]\n\n'
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=body)
+
+    provider = _provider(httpx.MockTransport(handler))
+    with pytest.raises(ProviderError, match="quota exceeded") as exc_info:
+        async for _ in provider.stream(
+            [UserMessage(content="hi")],
+            system_prompt="",
+            tools=[],
+            cancel=CancelToken(),
+        ):
+            pass
+    assert not exc_info.value.retryable
+
+
 async def test_cancelled_token_stops_stream() -> None:
     cancel = CancelToken()
     cancel.cancel()

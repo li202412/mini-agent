@@ -31,7 +31,7 @@ from mini_coding.evals.models import (
     FileNotContains,
 )
 from mini_coding.system_prompt import PromptResources, build_system_prompt
-from mini_coding.tools import create_coding_tools
+from mini_coding.tools import build_shell_command, create_coding_tools, resolve_shell
 
 EVAL_MAX_OUTPUT_CHARS = 2000
 DETAIL_PREVIEW_CHARS = 120
@@ -398,8 +398,12 @@ async def _run_command_check(
     description: str,
 ) -> CheckResult:
     command = _resolve_python_command(check.command)
-    process = await asyncio.create_subprocess_shell(
-        command,
+    shell = resolve_shell()
+    script = build_shell_command(command, shell)
+    process = await asyncio.create_subprocess_exec(
+        shell.executable,
+        *shell.args,
+        script,
         cwd=workspace,
         stdout=asyncio.subprocess.PIPE,
         stderr=asyncio.subprocess.STDOUT,

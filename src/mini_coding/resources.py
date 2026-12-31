@@ -113,6 +113,8 @@ def has_project_resources(workspace: Path) -> bool:
     root = Path(workspace)
     if (root / "AGENTS.md").is_file():
         return True
+    if (root / ".mcp.json").is_file():
+        return True
     for folder in ("skills", "prompts"):
         directory = root / folder
         if directory.is_dir() and any(directory.iterdir()):

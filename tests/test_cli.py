@@ -54,6 +54,20 @@ def test_one_shot_prints_reply(tmp_path: Path, capsys: pytest.CaptureFixture[str
     assert provider.requests[0].messages[0].content == "say hi"
 
 
+def test_one_shot_warns_on_length_truncation(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    provider = FakeProvider(script=[[TextDelta("cut"), ProviderDone(finish_reason="length")]])
+    code = main(
+        ["--no-session", "--cwd", str(tmp_path), "say hi"],
+        provider_factory=_factory(provider),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "truncated" in out
+
+
 def test_one_shot_persists_and_resumes_session(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -228,6 +242,29 @@ def test_interactive_trust_prompt(
     workspace.mkdir()
     monkeypatch.setenv("MINI_HOME", str(home))
     (workspace / "AGENTS.md").write_text("PROJECT RULES", encoding="utf-8")
+    answers = iter(["y", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+
+    code = main(
+        ["--no-session", "--cwd", str(workspace)],
+        provider_factory=_factory(FakeProvider()),
+    )
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "trusted" in out
+    assert TrustStore().is_trusted(workspace)
+
+
+def test_interactive_trust_prompt_for_mcp_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    workspace = tmp_path / "workspace"
+    home.mkdir()
+    workspace.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    (workspace / ".mcp.json").write_text('{"mcpServers": {}}', encoding="utf-8")
     answers = iter(["y", "quit"])
     monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
 

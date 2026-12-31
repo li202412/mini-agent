@@ -75,6 +75,7 @@ def make_approver(
         return None
 
     allowed_tools: set[str] = set()
+    allowed_commands: set[str] = set()
     reader = input_fn or input
 
     async def approve(request: ApprovalRequest) -> bool:
@@ -83,6 +84,14 @@ def make_approver(
             return True
         if decision == "deny":
             return False
+        raw_command = request.arguments.get("command")
+        command_key = raw_command.strip() if isinstance(raw_command, str) else None
+        if (
+            request.tool_name == "bash"
+            and command_key is not None
+            and command_key in allowed_commands
+        ):
+            return True
         if request.tool_name in allowed_tools:
             return True
         if not interactive:
@@ -95,7 +104,10 @@ def make_approver(
         answer = await asyncio.to_thread(reader, "Allow? [y/N/a] ")
         choice = answer.strip().lower()
         if choice in {"a", "always"}:
-            allowed_tools.add(request.tool_name)
+            if request.tool_name == "bash" and command_key:
+                allowed_commands.add(command_key)
+            else:
+                allowed_tools.add(request.tool_name)
             return True
         return choice in {"y", "yes"}
 
@@ -109,6 +121,7 @@ def make_before_tool_call(
     policy: CommandPolicy | None = None,
     audit: AuditLog | None = None,
     mode: ApprovalMode | None = None,
+    session_id: str | None = None,
 ) -> BeforeToolCall | None:
     """Adapt an approver to the kernel's ``before_tool_call`` hook.
 
@@ -123,22 +136,52 @@ def make_before_tool_call(
         if policy is not None:
             denied_by = policy.deny_match(call.name, call.arguments)
             if denied_by is not None:
-                _record(audit, call, "deny", "policy_deny", workspace, detail=denied_by)
+                _record(
+                    audit,
+                    call,
+                    "deny",
+                    "policy_deny",
+                    workspace,
+                    detail=denied_by,
+                    session_id=session_id,
+                )
                 return f"Tool call denied by policy: {call.name} matches {denied_by!r}"
         if approver is None:
-            _record(audit, call, "allow", "auto", workspace)
+            _record(audit, call, "allow", "auto", workspace, session_id=session_id)
             return None
         if mode == "ask" and policy is not None:
             allowed_by = policy.allow_match(call.name, call.arguments)
             if allowed_by is not None:
-                _record(audit, call, "allow", "policy_allow", workspace, detail=allowed_by)
+                _record(
+                    audit,
+                    call,
+                    "allow",
+                    "policy_allow",
+                    workspace,
+                    detail=allowed_by,
+                    session_id=session_id,
+                )
                 return None
         preview = build_preview(call.name, call.arguments, workspace)
         request = ApprovalRequest(tool_name=call.name, arguments=call.arguments, preview=preview)
         if await approver(request):
-            _record(audit, call, "allow", _approval_reason(mode, call.name, True), workspace)
+            _record(
+                audit,
+                call,
+                "allow",
+                _approval_reason(mode, call.name, True),
+                workspace,
+                session_id=session_id,
+            )
             return None
-        _record(audit, call, "deny", _approval_reason(mode, call.name, False), workspace)
+        _record(
+            audit,
+            call,
+            "deny",
+            _approval_reason(mode, call.name, False),
+            workspace,
+            session_id=session_id,
+        )
         return f"Tool call rejected: {call.name}"
 
     return before_tool_call
@@ -162,6 +205,7 @@ def _record(
     workspace: Path,
     *,
     detail: str | None = None,
+    session_id: str | None = None,
 ) -> None:
     if audit is not None:
         audit.record(
@@ -170,6 +214,7 @@ def _record(
             reason=reason,
             workspace=workspace,
             detail=detail,
+            session_id=session_id,
         )
 
 

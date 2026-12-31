@@ -244,6 +244,35 @@ async def test_grep_rejects_invalid_regex_and_escaping_path(tmp_path: Path) -> N
     assert "escapes" in escape.content
 
 
+async def test_grep_filters_by_glob(tmp_path: Path) -> None:
+    (tmp_path / "top.py").write_text("needle\n", encoding="utf-8")
+    (tmp_path / "src").mkdir()
+    (tmp_path / "src" / "app.py").write_text("needle\n", encoding="utf-8")
+    (tmp_path / "src" / "nested").mkdir()
+    (tmp_path / "src" / "nested" / "deep.py").write_text("needle\n", encoding="utf-8")
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "notes.md").write_text("needle\n", encoding="utf-8")
+    ctx = _ctx(tmp_path)
+
+    py_only = await GrepTool().run({"pattern": "needle", "glob": "*.py"}, ctx)
+    assert "top.py" in py_only.content
+    assert "notes.md" not in py_only.content
+
+    recursive = await GrepTool().run({"pattern": "needle", "glob": "**/*.py"}, ctx)
+    assert "top.py" in recursive.content
+    assert "src/app.py" in recursive.content
+    assert "src/nested/deep.py" in recursive.content
+
+    direct = await GrepTool().run({"pattern": "needle", "glob": "src/*.py"}, ctx)
+    assert "src/app.py" in direct.content
+    assert "src/nested/deep.py" not in direct.content
+
+    for bad_glob in (123, "", "   "):
+        invalid = await GrepTool().run({"pattern": "needle", "glob": bad_glob}, ctx)
+        assert invalid.is_error
+        assert "glob must be a non-empty string" in invalid.content
+
+
 async def test_grep_truncates_matches(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     (tmp_path / "hits.txt").write_text("needle\nneedle\nneedle\n", encoding="utf-8")
     monkeypatch.setattr(tools_module, "MAX_GREP_MATCHES", 2)

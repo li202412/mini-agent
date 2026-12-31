@@ -181,6 +181,16 @@ async def test_max_turns_stops_the_loop(tmp_path: Path) -> None:
     assert len(provider.requests) == 1
 
 
+async def test_finish_reason_is_propagated_to_agent_finished(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("cut"), ProviderDone(finish_reason="length")]])
+    history: list[Message] = [UserMessage(content="hello")]
+    events = await _collect(provider, history, _settings(tmp_path))
+
+    assert isinstance(events[-1], AgentFinished)
+    assert events[-1].stop_reason == "completed"
+    assert events[-1].finish_reason == "length"
+
+
 async def test_provider_error_becomes_agent_error(tmp_path: Path) -> None:
     class FailingProvider:
         async def stream(

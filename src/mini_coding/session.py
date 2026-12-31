@@ -123,12 +123,15 @@ class CodingSession:
         if approver is None and settings.approval_mode != "auto":
             approver = make_approver(Console(), settings.approval_mode, interactive=interactive)
         audit = AuditLog() if settings.audit_log else None
+        raw_session_id = storage.metadata.get("id") if storage is not None else None
+        session_id = raw_session_id if isinstance(raw_session_id, str) else None
         before_tool_call = make_before_tool_call(
             approver,
             workspace=settings.workspace,
             policy=settings.command_policy,
             audit=audit,
             mode=settings.approval_mode,
+            session_id=session_id,
         )
         tools = create_coding_tools()
         tools.register(

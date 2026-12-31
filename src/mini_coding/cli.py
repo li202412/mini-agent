@@ -142,7 +142,8 @@ def _maybe_prompt_trust(console: Console, workspace: Path) -> None:
     if store.is_trusted(workspace):
         return
     console.print(
-        f"[yellow]project resources found in {workspace}[/] (AGENTS.md / skills / prompts)"
+        f"[yellow]project resources found in {workspace}[/] "
+        "(AGENTS.md / skills / prompts / .mcp.json)"
     )
     try:
         answer = input(f"Trust project resources in {workspace}? [y/N] ")

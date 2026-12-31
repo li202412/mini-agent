@@ -195,6 +195,32 @@ async def test_run_task_fails_when_check_fails() -> None:
     assert result.checks[0].detail == "missing"
 
 
+async def test_run_task_command_check_uses_resolved_shell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from mini_coding.evals import runner as runner_module
+
+    original = runner_module.resolve_shell
+    calls: list[int] = []
+
+    def counting_resolve(platform_name: str | None = None) -> Any:
+        calls.append(1)
+        return original(platform_name)
+
+    monkeypatch.setattr(runner_module, "resolve_shell", counting_resolve)
+    task = EvalTask(
+        id="cmd-shell",
+        prompt="say done",
+        checks=(CommandSucceeds("python -c \"print('ok')\""),),
+    )
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+
+    result = await run_task(task, provider)
+
+    assert result.passed
+    assert calls
+
+
 async def test_run_task_command_check_failure_reports_output() -> None:
     task = EvalTask(
         id="cmd-fail",

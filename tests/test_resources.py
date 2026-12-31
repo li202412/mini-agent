@@ -124,6 +124,11 @@ def test_has_project_resources(tmp_path: Path) -> None:
     (agents / "AGENTS.md").write_text("rules", encoding="utf-8")
     assert has_project_resources(agents)
 
+    mcp = tmp_path / "ws3"
+    mcp.mkdir()
+    (mcp / ".mcp.json").write_text('{"mcpServers": {}}', encoding="utf-8")
+    assert has_project_resources(mcp)
+
 
 def test_trust_store_round_trip(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     home = tmp_path / "home"

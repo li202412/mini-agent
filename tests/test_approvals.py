@@ -122,6 +122,26 @@ async def test_make_approver_ask_always_allows_tool_for_session() -> None:
     assert "$ ls" in buffer.getvalue()
 
 
+async def test_make_approver_ask_always_allows_only_same_bash_command() -> None:
+    console, _ = _console()
+    answers = iter(["a", "n"])
+    prompts: list[str] = []
+
+    def fake_input(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(answers)
+
+    approver = make_approver(console, "ask", input_fn=fake_input)
+    assert approver is not None
+    same = ApprovalRequest(tool_name="bash", arguments={"command": "ls"}, preview="$ ls")
+    other = ApprovalRequest(tool_name="bash", arguments={"command": "rm x"}, preview="$ rm x")
+
+    assert await approver(same) is True
+    assert await approver(same) is True
+    assert await approver(other) is False
+    assert len(prompts) == 2
+
+
 async def test_make_approver_non_interactive_denies_with_hint() -> None:
     console, buffer = _console()
     approver = make_approver(console, "ask", interactive=False)

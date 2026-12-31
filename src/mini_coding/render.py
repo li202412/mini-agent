@@ -133,6 +133,8 @@ class Renderer:
             self._end_line()
             if event.stop_reason not in {"completed"}:
                 self.console.print(f"[yellow]stopped: {event.stop_reason}[/]")
+            elif event.finish_reason == "length":
+                self.console.print("[yellow]warning: response truncated (finish_reason=length)[/]")
 
     def _end_line(self) -> None:
         if self._mid_line:

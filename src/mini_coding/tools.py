@@ -11,7 +11,7 @@ import shutil
 from collections.abc import Iterator
 from contextlib import suppress
 from dataclasses import dataclass
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from mini_agent.tools import AgentToolResult, ToolContext, ToolRegistry
@@ -342,6 +342,13 @@ class GrepTool:
                 "type": "string",
                 "description": "Optional file or directory relative to the workspace.",
             },
+            "glob": {
+                "type": "string",
+                "description": (
+                    "Optional glob filter for workspace-relative paths, "
+                    "e.g. '*.py' or 'src/**/*.py'."
+                ),
+            },
         },
         "required": ["pattern"],
         "additionalProperties": False,
@@ -355,6 +362,13 @@ class GrepTool:
             regex = re.compile(raw_pattern)
         except re.error as exc:
             return AgentToolResult(f"invalid regular expression: {exc}", is_error=True)
+        raw_glob = arguments.get("glob")
+        if raw_glob is None:
+            glob_pattern: str | None = None
+        elif not isinstance(raw_glob, str) or not raw_glob.strip():
+            return AgentToolResult("glob must be a non-empty string", is_error=True)
+        else:
+            glob_pattern = raw_glob.strip()
         raw_path = arguments.get("path")
         try:
             target = (
@@ -371,6 +385,9 @@ class GrepTool:
         matches: list[str] = []
         truncated = False
         for file in files:
+            display = _display(ctx.workspace, file)
+            if glob_pattern is not None and not _matches_glob(display, glob_pattern):
+                continue
             try:
                 if file.stat().st_size > MAX_GREP_FILE_BYTES:
                     continue
@@ -379,7 +396,6 @@ class GrepTool:
                 continue
             if "\x00" in text:
                 continue
-            display = _display(ctx.workspace, file)
             for line_number, line in enumerate(text.splitlines(), start=1):
                 if not regex.search(line):
                     continue
@@ -396,6 +412,15 @@ class GrepTool:
         if truncated:
             body += f"\n... [truncated at {MAX_GREP_MATCHES} matches]"
         return AgentToolResult(body)
+
+
+def _matches_glob(relative: str, pattern: str) -> bool:
+    path = PurePosixPath(relative)
+    if path.match(pattern):
+        return True
+    if pattern.startswith("**/"):
+        return path.match(pattern[3:])
+    return False
 
 
 def _iter_files(root: Path) -> Iterator[Path]:
