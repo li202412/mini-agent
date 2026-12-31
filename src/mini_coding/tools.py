@@ -348,8 +348,12 @@ async def _kill(process: asyncio.subprocess.Process) -> None:
             )
             await killer.wait()
     else:
-        with suppress(ProcessLookupError, PermissionError):
-            os.killpg(os.getpgid(process.pid), signal.SIGKILL)  # type: ignore[attr-defined]
+        killpg = getattr(os, "killpg", None)
+        getpgid = getattr(os, "getpgid", None)
+        sigkill = getattr(signal, "SIGKILL", None)
+        if killpg is not None and getpgid is not None and sigkill is not None:
+            with suppress(ProcessLookupError, PermissionError):
+                killpg(getpgid(process.pid), sigkill)
     with suppress(ProcessLookupError):
         process.kill()
     with suppress(Exception):
