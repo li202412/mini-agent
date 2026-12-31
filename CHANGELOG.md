@@ -5,7 +5,7 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.9.0] - 2027-01-01
 
 ### Added
 
@@ -16,7 +16,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Real ablation baselines: `docs/ablation-deepseek-chat.json` (16 tasks: baseline 47/48 = 97.9% ±2.9pp over 3 repeats; `aggressive-compaction` with `context_limit=200` drops to 11/16 = 68.8% at +44% tokens and +183% time; `no-compaction` 15/16; `sequential-tools` 15/16; `reasoner` 14/16 at ~2.7× per-run cost; all failures `max_turns`) and `docs/ablation-parallel-deepseek.json` (parallel 4.29s vs sequential 7.89s on the parallel task).
 - Manual `Real-model evals` workflow (`.github/workflows/eval-real.yml`): `workflow_dispatch` for eval or ablation, skips with a notice when `DEEPSEEK_API_KEY` is not configured, uploads result artifacts.
 - Regenerated 16-task `docs/eval-baseline-deepseek-chat.json` (15/16 passed, 152,019 tokens, 101.01s, $0.0469; the failure is `max_turns`).
-
 - `tests/test_docker_integration.py`: opt-in real-container tests (skipped unless `MINI_TEST_DOCKER=1`; override the image with `MINI_TEST_DOCKER_IMAGE`) covering workspace writes, cgroup limits, network isolation, exit-code propagation, and timeout/cancel container cleanup.
 - README/README.en Docker sandbox verification record and `docs/design.md` notes from a real Docker 29.8.0 run, including the default `python:3.12-alpine` image (pulled through a registry mirror after direct Docker Hub access timed out; `Python 3.12.16`): 4 integration tests in 6.21s, cgroup v2 limits, loopback-only network, timeout/cancel reaping with no leftovers, and a real deepseek-chat task running `python hello.py` inside the container.
 
