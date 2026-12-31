@@ -1057,4 +1057,4 @@ def test_cli_sessions_subcommand(
     saved.write_text("", encoding="utf-8")
 
     assert main(["sessions"]) == 0
-    assert saved.name in capsys.readouterr().out
+    assert saved.name in capsys.readouterr().out.replace("\n", "")

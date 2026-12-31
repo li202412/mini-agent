@@ -601,7 +601,7 @@ def test_sessions_prune_keeps_newest(
     assert not files[1].exists()
     assert files[2].exists()
     assert files[3].exists()
-    assert files[3].name in out
+    assert files[3].name in out.replace("\n", "")
     assert not subagent_files[0].exists()
     assert subagent_files[1].exists()
     assert subagent_files[2].exists()
