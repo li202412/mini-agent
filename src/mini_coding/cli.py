@@ -32,6 +32,7 @@ from mini_coding.evals import (
     results_to_json,
     run_eval,
 )
+from mini_coding.history import ReplHistory
 from mini_coding.paths import latest_session_path, new_session_path, session_paths
 from mini_coding.render import Renderer
 from mini_coding.resources import has_project_resources
@@ -39,6 +40,7 @@ from mini_coding.session import CodingSession
 from mini_coding.trust import TrustStore
 
 ProviderFactory = Callable[[Settings], ModelProvider]
+CONTINUATION_PROMPT = "... "
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -187,6 +189,31 @@ class _LineReader:
         return future
 
 
+def _continuation_prefix(line: str) -> str | None:
+    """Return the line without its trailing backslash when it continues on the next line."""
+    stripped = line.rstrip()
+    if not stripped.endswith("\\"):
+        return None
+    return stripped[:-1].rstrip()
+
+
+async def _read_input(reader: _LineReader, prompt: str) -> str | None:
+    """Read one REPL input, joining consecutive lines that end with a backslash."""
+    raw = await reader.read(prompt)
+    if raw is None:
+        return None
+    parts: list[str] = []
+    while True:
+        head = _continuation_prefix(raw)
+        if head is None:
+            parts.append(raw)
+            return "\n".join(parts)
+        parts.append(head)
+        raw = await reader.read(CONTINUATION_PROMPT)
+        if raw is None:
+            return "\n".join(parts)
+
+
 async def _run_prompt_interactive(
     session: CodingSession,
     text: str,
@@ -258,15 +285,16 @@ async def _repl(
     if interactive:
         renderer.console.print("[dim]运行中输入内容可 steer，/cancel 取消当前任务[/]")
     line_reader = reader or _LineReader()
+    history = ReplHistory()
+    history.sync_readline()
     pending: asyncio.Future[str | None] | None = None
     while True:
         try:
             if pending is not None and not pending.done():
-                future = pending
+                raw = await pending
             else:
-                future = line_reader.read("you> ")
+                raw = await _read_input(line_reader, "you> ")
             pending = None
-            raw = await future
         except (EOFError, KeyboardInterrupt, asyncio.CancelledError):
             renderer.console.print()
             return 0
@@ -280,6 +308,7 @@ async def _repl(
             return 0
         result = await commands.dispatch(session, line)
         if result is not None:
+            history.add(line)
             if result.should_exit:
                 return 0
             if result.output is not None:
@@ -293,6 +322,7 @@ async def _repl(
                     steering=interactive,
                 )
             continue
+        history.add(line)
         pending = await _run_prompt_interactive(
             session, line, renderer, line_reader, steering=interactive
         )

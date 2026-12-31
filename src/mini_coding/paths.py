@@ -27,6 +27,10 @@ def audit_log_path() -> Path:
     return mini_home() / "audit.jsonl"
 
 
+def history_path() -> Path:
+    return mini_home() / "history.jsonl"
+
+
 def subagents_dir() -> Path:
     return sessions_dir() / "subagents"
 

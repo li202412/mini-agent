@@ -458,6 +458,38 @@ def test_invalid_config_file_reports_error(
     assert "error:" in out
 
 
+def test_repl_joins_multiline_input(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    answers = iter(["first line \\", "second line", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    provider = FakeProvider(script=[[TextDelta("ok"), ProviderDone()]])
+
+    code = main(["--no-session", "--cwd", str(tmp_path)], provider_factory=_factory(provider))
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert provider.requests[0].messages[0].content == "first line\nsecond line"
+    assert "ok" in out
+
+
+def test_repl_persists_prompt_history(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    home = tmp_path / "home"
+    monkeypatch.setenv("MINI_HOME", str(home))
+    answers = iter(["hello there", "/history", "quit"])
+    monkeypatch.setattr("builtins.input", lambda _prompt="": next(answers))
+    provider = FakeProvider(script=[[TextDelta("reply"), ProviderDone()]])
+
+    code = main(["--no-session", "--cwd", str(tmp_path)], provider_factory=_factory(provider))
+
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "1. hello there" in out
+    assert "hello there" in (home / "history.jsonl").read_text(encoding="utf-8")
+
+
 def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])

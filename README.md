@@ -20,6 +20,7 @@
 - **AgentHarness**：唯一状态持有者（消息、steering / follow_up 队列、取消令牌、事件订阅、历史修复），`prompt()` 是异步生成器
 - **并行工具调用**：同一轮多个 `tool_call` 审批按顺序串行、工具并发执行，结果与 `ToolFinished` 严格按原始调用顺序回填；`--no-parallel-tools` 或 `MINI_PARALLEL_TOOLS=0` 可关闭
 - **REPL 运行期 steering 与 `/cancel`**：交互式终端运行中输入普通文本注入 steering，输入 `/cancel` 取消当前运行；非 TTY 自动关闭并发读取，保持单次执行行为
+- **REPL 多行输入与历史**：行尾反斜杠 `\` 续行；历史持久化到 `~/.mini-agent/history.jsonl`，`/history [count]` 查看，readline 可用时同步到上下键历史
 - **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage
 - **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`，`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
 - **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览，`a` 可本会话内放行
@@ -65,7 +66,7 @@ export OPENAI_API_KEY=sk-...        # PowerShell: $env:OPENAI_API_KEY = "sk-..."
 # 单次执行
 uv run mini "读一下 README.md 并总结"
 
-# 交互式 REPL（/help 查看斜杠命令，exit / quit 退出）
+# 交互式 REPL（/help 查看斜杠命令，行尾 \ 续行，/history 查看历史，exit / quit 退出）
 uv run mini
 
 # 自动放行所有工具（适合受控目录或演示）
@@ -164,11 +165,14 @@ timeout_seconds = 30
 
 交互式 REPL 运行期间（TTY）可以继续输入：普通文本会注入 steering，在下一轮模型请求前生效；输入 `/cancel` 取消当前运行；`exit` / `quit` 退出。
 
+输入以反斜杠 `\` 结尾时继续读取下一行（提示符 `... `），合并为带换行的单条输入；续行中留空则结束输入。历史记录追加到 `~/.mini-agent/history.jsonl`（最多 500 条，连续重复自动去重），`/history [count]` 查看最近记录；环境支持 `readline` 时同步到上下键历史。
+
 ### 斜杠命令
 
 | 命令 | 说明 |
 | --- | --- |
 | `/help` | 列出所有命令 |
+| `/history [count]` | 查看最近历史输入（默认 20 条） |
 | `/usage` | 当前会话累计 token 与轮数 |
 | `/tools` | 列出当前注册的工具（含 `agent` 与 `mcp__*`） |
 | `/skills` | 列出可用 Skills |
@@ -459,6 +463,7 @@ mini-agent/
 │       ├── config.py          # Settings 与优先级解析
 │       ├── config_file.py     # config.toml 加载与校验
 │       ├── context_window.py  # token 估算与压缩
+│       ├── history.py         # REPL 历史持久化与 readline 同步
 │       ├── mcp.py             # MCP stdio 客户端与工具适配
 │       ├── paths.py           # 会话/子 Agent/用户目录
 │       ├── policy.py          # 命令策略匹配与审计日志

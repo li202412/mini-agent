@@ -87,6 +87,33 @@ async def test_usage_and_tools_commands(tmp_path: Path) -> None:
     assert "grep" in (tools.output or "")
 
 
+async def test_history_command_lists_recent_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("MINI_HOME", str(home))
+    (home / "history.jsonl").write_text('"first"\n"second\\nline"\n', encoding="utf-8")
+    session = await _session(tmp_path, FakeProvider())
+    commands = default_commands()
+
+    result = await commands.dispatch(session, "/history 1")
+
+    assert result is not None
+    assert result.output == "2. second line"
+
+
+async def test_history_command_handles_empty_and_invalid_args(tmp_path: Path) -> None:
+    session = await _session(tmp_path, FakeProvider())
+    commands = default_commands()
+
+    empty = await commands.dispatch(session, "/history")
+    invalid = await commands.dispatch(session, "/history abc")
+
+    assert empty is not None and "no history yet" in (empty.output or "")
+    assert invalid is not None and "usage" in (invalid.output or "")
+
+
 async def test_model_command_updates_provider(tmp_path: Path) -> None:
     provider = OpenAICompatibleProvider(api_key="k", base_url="http://example.test/v1", model="m1")
     session = await _session(tmp_path, provider)

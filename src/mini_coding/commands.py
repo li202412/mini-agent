@@ -14,6 +14,7 @@ from mini_agent.provider import ProviderError
 from mini_agent.session import Entry, SessionError, children, path_to_entry
 from mini_coding import paths
 from mini_coding.context_window import CompactionError
+from mini_coding.history import load_history
 from mini_coding.resources import expand_prompt_template, skill_index_entries
 from mini_coding.session import CodingSession
 
@@ -64,6 +65,27 @@ class CommandRegistry:
 
     def help_lines(self) -> list[str]:
         return [f"{command.name:<10} {command.help}" for command in self._commands.values()]
+
+
+async def _history(session: CodingSession, args: str) -> CommandResult:
+    limit = 20
+    if args:
+        try:
+            limit = max(1, int(args))
+        except ValueError:
+            return CommandResult(output="usage: /history [count]")
+    entries = load_history()
+    if not entries:
+        return CommandResult(output="[dim]no history yet[/]")
+    selected = entries[-limit:]
+    start = len(entries) - len(selected) + 1
+    lines: list[str] = []
+    for index, entry in enumerate(selected, start=start):
+        preview = " ".join(entry.split())
+        if len(preview) > 80:
+            preview = preview[:77] + "..."
+        lines.append(f"{index}. {preview}")
+    return CommandResult(output="\n".join(lines))
 
 
 async def _usage(session: CodingSession, args: str) -> CommandResult:
@@ -309,6 +331,7 @@ def default_commands() -> CommandRegistry:
     """Build the registry of built-in slash commands."""
     registry = CommandRegistry()
     registry.register("/help", _help_handler(registry), help="show available commands")
+    registry.register("/history", _history, help="show recent prompt history: /history [count]")
     registry.register("/usage", _usage, help="show token usage for this session")
     registry.register("/tools", _tools, help="list available tools")
     registry.register("/skills", _skills, help="list available skills")
