@@ -32,6 +32,7 @@ from mini_coding.context_window import (
     estimate_history_tokens,
     needs_compaction,
 )
+from mini_coding.mcp import McpClient, close_mcp_clients, connect_mcp_tools
 from mini_coding.resources import (
     PromptTemplate,
     Skill,
@@ -88,6 +89,7 @@ class CodingSession:
         interactive: bool,
         skills: Sequence[Skill] = (),
         prompts: Sequence[PromptTemplate] = (),
+        mcp_clients: Sequence[McpClient] = (),
     ) -> None:
         self.settings = settings
         self.provider = provider
@@ -100,6 +102,7 @@ class CodingSession:
         self.model = provider_model if isinstance(provider_model, str) else settings.model
         self.skills = list(skills)
         self.prompts = list(prompts)
+        self.mcp_clients = list(mcp_clients)
 
     @classmethod
     async def create(
@@ -128,6 +131,11 @@ class CodingSession:
             )
         )
         trusted = TrustStore().is_trusted(settings.workspace)
+        mcp_tools, mcp_clients = await connect_mcp_tools(
+            settings.workspace, include_project=trusted
+        )
+        for mcp_tool in mcp_tools:
+            tools.register(mcp_tool)
         agents_md = (
             discover_agents_md(settings.workspace, include_project=trusted)
             if settings.agents_md_enabled
@@ -160,6 +168,7 @@ class CodingSession:
             interactive=interactive,
             skills=skills,
             prompts=prompts,
+            mcp_clients=mcp_clients,
         )
 
     def set_model(self, name: str) -> None:
@@ -283,6 +292,8 @@ class CodingSession:
 
     async def aclose(self) -> None:
         """Release long-lived resources owned by the session."""
+        await close_mcp_clients(self.mcp_clients)
+        self.mcp_clients.clear()
 
     def _apply_compaction(self, result: CompactionResult) -> None:
         self.harness.replace_messages(result.messages)

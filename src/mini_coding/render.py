@@ -27,6 +27,15 @@ if TYPE_CHECKING:
     from mini_coding.approvals import ApprovalRequest
 
 
+def _display_tool_name(name: str) -> str:
+    """Shorten ``mcp__server__tool`` names for compact terminal output."""
+    if name.startswith("mcp__"):
+        parts = name.split("__", 2)
+        if len(parts) == 3:
+            return f"mcp:{parts[1]}:{parts[2]}"
+    return name
+
+
 def render_approval(console: Console, request: ApprovalRequest) -> None:
     """Show the tool being approved and a colored preview of its effect."""
     console.print(f"[bold yellow]approve[/] [bold]{escape(request.tool_name)}[/]")
@@ -74,7 +83,8 @@ class Renderer:
             self._end_line()
             arguments = json.dumps(event.call.arguments, ensure_ascii=False)
             self.console.print(
-                f"[bold cyan]-> {escape(event.call.name)}[/] {escape(arguments[:200])}"
+                f"[bold cyan]-> {escape(_display_tool_name(event.call.name))}[/] "
+                f"{escape(arguments[:200])}"
             )
         elif isinstance(event, ToolFinished):
             summary = event.result.content.strip().splitlines()
@@ -82,7 +92,8 @@ class Renderer:
             mark = "x" if event.result.is_error else "ok"
             color = "red" if event.result.is_error else "green"
             self.console.print(
-                f"[{color}]{mark} {escape(event.call.name)}[/] {escape(first_line[:160])}"
+                f"[{color}]{mark} {escape(_display_tool_name(event.call.name))}[/] "
+                f"{escape(first_line[:160])}"
             )
         elif isinstance(event, AssistantMessageDone):
             self._end_line()
