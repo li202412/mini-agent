@@ -388,6 +388,29 @@ MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（�
 - 摘要请求复用同一 Provider，结果作为一条 user 摘要消息放回历史开头，并在会话树追加 `compaction` 条目
 - 压缩失败的摘要请求只发出 `AgentError`，不终止当前对话
 
+## Docker 沙箱验证记录
+
+以下为 2026-12-31 在本机 Docker 29.8.0（Linux 引擎）上对真实容器的验证结果。本机无法直连 Docker Hub 拉取默认镜像，因此用本地已有镜像覆盖 `sandbox_image = "mcr.microsoft.com/dotnet/runtime:10.0"`（Ubuntu 24.04，含 `/bin/sh`、`bash`、`sleep`）；默认镜像 `python:3.12-alpine` 的拉取与运行待可访问 Docker Hub 的环境补验。
+
+| 验证项 | 实测结果 |
+| --- | --- |
+| 容器内写工作区 | `printf data > inside.txt` 成功，宿主机工作区读到 `data` |
+| 资源限额生效 | cgroup v2：`memory.max=536870912`（512m）、`pids.max=256`、`cpu.max=100000 100000`（1 核） |
+| 网络隔离 | `/sys/class/net` 仅 `lo`；`bash -c 'echo > /dev/tcp/1.1.1.1/53'` 被拒 |
+| 退出码透传 | `exit 7` → `exit_code=7` |
+| 超时回收 | `sleep 30` 配 `timeout=2`，2.7s 返回 `timed_out=True`，`docker ps -a` 无 `mini-sandbox-*` 残留 |
+| 取消回收 | 运行 1.5s 后取消任务，2.0s 内回收，无残留容器 |
+| `mini doctor` | `sandbox: ok docker image=mcr.microsoft.com/dotnet/runtime:10.0` |
+| 真实模型 + 沙箱 | deepseek-chat 3 轮：`write hello.sh`（宿主机）→ 容器内 `sh hello.sh` → 输出 `hello-from-sandbox`，TTFT/速度/成本正常显示 |
+
+可复现的集成测试（默认跳过，不影响离线门禁）：
+
+```bash
+MINI_TEST_DOCKER=1 MINI_TEST_DOCKER_IMAGE=mcr.microsoft.com/dotnet/runtime:10.0 \
+  uv run pytest -q tests/test_docker_integration.py
+# 4 passed in 5.87s
+```
+
 ## 评测
 
 内置 13 个任务（`src/mini_coding/evals/tasks/*.toml`）。10 个核心任务覆盖：修 off-by-one、创建配置文件、跨文件改名、修测试让 `python -m pytest` 通过、跨文件新增函数并使用、grep/glob 搜索并生成报告、修复空输入/零值边界条件、删除未使用函数、按测试新建模块、修复跨包导入。另有 3 个跨文件难题，检查项全部基于行为而非文本匹配：
@@ -638,7 +661,8 @@ mini-agent/
 │   ├── test_sandbox.py        # Docker 沙箱参数/超时/取消回收、配置与 doctor
 │   ├── test_context_recovery.py  # 锚定上下文核算、溢出压缩重试、会话缓存键
 │   ├── test_observability.py  # 计时、定价、缓存亲和、Provider 错误归因
-│   └── test_event_contract.py # 事件与消息线格式契约
+│   ├── test_event_contract.py # 事件与消息线格式契约
+│   └── test_docker_integration.py # 可选真实 Docker 集成测试（MINI_TEST_DOCKER=1）
 ├── scripts/
 │   └── render_demo.py         # 真实 CLI + 本地 mock 模型，生成 docs/demo.svg
 ├── docs/
