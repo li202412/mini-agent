@@ -317,16 +317,19 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 3/4 passed  tokens=9436  time=18.10s
 ```
 
-真实模型实测（`deepseek-chat`，2026-12-31，当时内置 4 个任务；0.3.0 新增的 3 个任务尚未用真实模型重跑）：
+真实模型实测（`deepseek-chat`，2026-12-31，内置 7 个任务）：
 
 | 任务 | 结果 | 轮数 | tokens | 耗时 |
 | --- | --- | --- | --- | --- |
-| `create-config` | passed | 2 | 2296 | 1.35s |
-| `fix-failing-test` | passed | 7 | 11376 | 6.05s |
-| `fix-off-by-one` | passed | 4 | 4968 | 2.90s |
-| `rename-function` | passed | 5 | 7195 | 4.12s |
+| `add-function-and-use` | passed | 4 | 5467 | 3.60s |
+| `create-config` | passed | 4 | 4915 | 2.50s |
+| `fix-boundary-case` | passed | 7 | 11762 | 7.17s |
+| `fix-failing-test` | passed | 7 | 11430 | 6.94s |
+| `fix-off-by-one` | passed | 4 | 5161 | 2.62s |
+| `rename-function` | passed | 6 | 8949 | 4.69s |
+| `search-and-report` | passed | 6 | 8021 | 3.80s |
 
-4/4 passed，总计 25835 tokens、14.43s。新任务可用 `uv run mini eval` 在配置好模型的终端重跑，并用 `--save` / `--compare` 对比。
+7/7 passed，总计 55705 tokens、31.32s。可在配置好模型的终端用 `uv run mini eval` 重跑，并用 `--save` / `--compare` 对比。
 
 任务文件格式：
 
