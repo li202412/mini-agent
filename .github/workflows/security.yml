@@ -28,6 +28,6 @@ jobs:
       - name: pip-audit
         run: uvx pip-audit -r requirements-audit.txt
       - name: Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
