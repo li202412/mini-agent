@@ -33,6 +33,7 @@ class AgentHarnessConfig:
     parallel_tool_calls: bool = True
     cache_key: str | None = None
     before_turn: BeforeTurn | None = None
+    wrap_up_final_turn: bool = True
 
 
 class AgentHarness:
@@ -132,6 +133,7 @@ class AgentHarness:
                 parallel_tool_calls=self.config.parallel_tool_calls,
                 cache_key=self.config.cache_key,
                 before_turn=self.config.before_turn,
+                wrap_up_final_turn=self.config.wrap_up_final_turn,
             ):
                 for listener in list(self._listeners):
                     listener(event)

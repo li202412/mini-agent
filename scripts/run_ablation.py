@@ -50,6 +50,25 @@ def _variant_builders() -> dict[str, Callable[[int], Variant]]:
             context_limit=200,
             repeats=repeats,
         ),
+        "no-wrap-up": lambda repeats: Variant(
+            "no-wrap-up",
+            description="final-turn wrap-up disabled",
+            wrap_up_final_turn=False,
+            repeats=repeats,
+        ),
+        "tight-wrap-up": lambda repeats: Variant(
+            "tight-wrap-up",
+            description="max_turns capped at 3, final-turn wrap-up on",
+            max_turns=3,
+            repeats=repeats,
+        ),
+        "tight-no-wrap-up": lambda repeats: Variant(
+            "tight-no-wrap-up",
+            description="max_turns capped at 3, final-turn wrap-up off",
+            max_turns=3,
+            wrap_up_final_turn=False,
+            repeats=repeats,
+        ),
         "sequential-tools": lambda repeats: Variant(
             "sequential-tools",
             description="tool calls run one at a time",

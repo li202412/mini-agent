@@ -65,6 +65,7 @@ class Settings:
     agents_md_enabled: bool = True
     approval_mode: ApprovalMode = "ask"
     parallel_tool_calls: bool = True
+    wrap_up_final_turn: bool = True
     command_policy: CommandPolicy = field(default_factory=CommandPolicy)
     audit_log: bool = True
     sandbox: str = DEFAULT_SANDBOX
@@ -126,6 +127,7 @@ def load_settings(
     agents_md_enabled: bool | None = None,
     approval_mode: str | None = None,
     parallel_tool_calls: bool | None = None,
+    wrap_up_final_turn: bool | None = None,
     sandbox: str | None = None,
     env: Mapping[str, str] | None = None,
     config_path: Path | None = None,
@@ -179,6 +181,11 @@ def load_settings(
             resolved_parallel = file_config.parallel_tools
         else:
             resolved_parallel = True
+    resolved_wrap_up = wrap_up_final_turn
+    if resolved_wrap_up is None:
+        resolved_wrap_up = (
+            file_config.wrap_up_final_turn if file_config.wrap_up_final_turn is not None else True
+        )
     resolved_sandbox = (
         sandbox or _env_sandbox(environment) or file_config.sandbox or DEFAULT_SANDBOX
     )
@@ -207,6 +214,7 @@ def load_settings(
         agents_md_enabled=resolved_agents_md,
         approval_mode=cast(ApprovalMode, resolved_approval),
         parallel_tool_calls=resolved_parallel,
+        wrap_up_final_turn=resolved_wrap_up,
         command_policy=file_config.policy,
         audit_log=file_config.audit_log if file_config.audit_log is not None else True,
         sandbox=resolved_sandbox,

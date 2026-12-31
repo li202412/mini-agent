@@ -296,3 +296,10 @@ async def test_continue_loop_does_not_append_a_user_message(tmp_path: Path) -> N
     ]
     assert len(provider.requests) == 2
     assert len(provider.requests[1].messages) == 2
+
+
+async def test_session_passes_wrap_up_setting_to_harness(tmp_path: Path) -> None:
+    settings = _settings(tmp_path, wrap_up_final_turn=False)
+    session = await CodingSession.create(settings, FakeProvider())
+
+    assert session.harness.config.wrap_up_final_turn is False

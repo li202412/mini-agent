@@ -1,0 +1,40 @@
+[
+  {
+    "variant": "baseline",
+    "description": "shipped defaults (compaction on, parallel tools on)",
+    "task_count": 16,
+    "repeats": 3,
+    "runs": 48,
+    "passed": 48,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0,
+      1.0,
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 4.896,
+    "mean_tokens": 8915.23,
+    "mean_duration_seconds": 5.126,
+    "total_cost_usd": 0.133654,
+    "failures": []
+  },
+  {
+    "variant": "no-wrap-up",
+    "description": "final-turn wrap-up disabled",
+    "task_count": 16,
+    "repeats": 1,
+    "runs": 16,
+    "passed": 16,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 4.938,
+    "mean_tokens": 8747.31,
+    "mean_duration_seconds": 5.008,
+    "total_cost_usd": 0.043563,
+    "failures": []
+  }
+]

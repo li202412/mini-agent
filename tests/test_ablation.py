@@ -276,3 +276,29 @@ def test_report_and_json_render_variants() -> None:
     assert payload[0]["pass_rate_std"] == pytest.approx(0.25)
     assert payload[0]["failures"][0]["reason"] == "checks failed"
     assert payload[1]["total_cost_usd"] is None
+
+
+def test_variant_wrap_up_option_flows_to_eval_options() -> None:
+    assert Variant("baseline").options().wrap_up_final_turn is True
+    disabled = Variant("no-wrap-up", wrap_up_final_turn=False, repeats=1).options()
+    assert disabled.wrap_up_final_turn is False
+
+
+def test_variant_max_turns_override_flows_to_options() -> None:
+    options = Variant("tight", max_turns=3).options()
+    assert options.max_turns == 3
+    assert Variant("baseline").options().max_turns is None
+
+
+async def test_run_task_respects_max_turns_override() -> None:
+    provider = FakeProvider(
+        script=[[TextDelta("wrapped"), ProviderDone(usage=Usage(input_tokens=5, output_tokens=2))]]
+    )
+    task = EvalTask(id="tight", prompt="go", max_turns=5)
+
+    result = await run_task(task, provider, timeout=30, options=EvalOptions(max_turns=1))
+
+    assert result.turns == 1
+    assert result.stop_reason == "completed"
+    assert provider.requests[0].tools == []
+    assert "final turn" in provider.requests[0].system_prompt.lower()

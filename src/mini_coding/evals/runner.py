@@ -47,8 +47,10 @@ class EvalOptions:
 
     compaction_enabled: bool = False
     parallel_tool_calls: bool = True
+    wrap_up_final_turn: bool = True
     context_limit: int | None = None
     compact_threshold: float | None = None
+    max_turns: int | None = None
 
 
 async def run_task(
@@ -69,13 +71,15 @@ async def run_task(
     with tempfile.TemporaryDirectory(prefix=f"mini-eval-{task.id}-") as temp_dir:
         workspace = Path(temp_dir).resolve()
         _write_seed_files(workspace, task.files)
+        max_turns = run_options.max_turns if run_options.max_turns is not None else task.max_turns
         settings_kwargs: dict[str, Any] = {
             "api_key": "eval",
             "workspace": workspace,
-            "max_turns": task.max_turns,
+            "max_turns": max_turns,
             "approval_mode": "auto",
             "compaction_enabled": run_options.compaction_enabled,
             "parallel_tool_calls": run_options.parallel_tool_calls,
+            "wrap_up_final_turn": run_options.wrap_up_final_turn,
             "audit_log": False,
         }
         if run_options.context_limit is not None:

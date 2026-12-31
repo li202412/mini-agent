@@ -38,6 +38,12 @@ BeforeToolCall = Callable[[ToolCall], Awaitable[str | None]]
 MessageSource = Callable[[], list[Message]]
 BeforeTurn = Callable[[int], AsyncIterator[AgentEvent]]
 
+FINAL_TURN_NOTICE = (
+    "\n\nThis is your final turn. Tools are not available in this turn; "
+    "do not request tool calls. Briefly summarize what was completed, what remains, "
+    "and give your best final answer."
+)
+
 
 async def run_agent_loop(
     *,
@@ -55,6 +61,7 @@ async def run_agent_loop(
     parallel_tool_calls: bool = True,
     cache_key: str | None = None,
     before_turn: BeforeTurn | None = None,
+    wrap_up_final_turn: bool = True,
 ) -> AsyncIterator[AgentEvent]:
     """Run the model/tool loop for the current conversation state.
 
@@ -84,6 +91,9 @@ async def run_agent_loop(
         if before_turn is not None:
             async for hook_event in before_turn(turn):
                 yield hook_event
+        final_turn = wrap_up_final_turn and turn == max_turns
+        request_system_prompt = system_prompt + FINAL_TURN_NOTICE if final_turn else system_prompt
+        request_tools = [] if final_turn else tools.schemas()
         text_parts: list[str] = []
         tool_calls: list[ToolCall] = []
         usage: Usage | None = None
@@ -93,8 +103,8 @@ async def run_agent_loop(
         try:
             async for event in provider.stream(
                 messages,
-                system_prompt=system_prompt,
-                tools=tools.schemas(),
+                system_prompt=request_system_prompt,
+                tools=request_tools,
                 cancel=cancel,
                 cache_key=cache_key,
             ):

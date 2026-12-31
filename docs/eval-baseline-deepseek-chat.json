@@ -5,12 +5,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 7451,
-      "output_tokens": 382,
-      "total": 7833
+      "input_tokens": 7446,
+      "output_tokens": 397,
+      "total": 7843
     },
-    "duration_seconds": 4.659,
-    "cost_usd": 0.002432,
+    "duration_seconds": 4.383,
+    "cost_usd": 0.002447,
     "error": null,
     "checks": [
       {
@@ -34,14 +34,14 @@
     "task_id": "add-upper-flag",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 5,
     "usage": {
-      "input_tokens": 11329,
-      "output_tokens": 518,
-      "total": 11847
+      "input_tokens": 9099,
+      "output_tokens": 512,
+      "total": 9611
     },
-    "duration_seconds": 8.922,
-    "cost_usd": 0.003629,
+    "duration_seconds": 4.855,
+    "cost_usd": 0.00302,
     "error": null,
     "checks": [
       {
@@ -60,14 +60,14 @@
     "task_id": "break-import-cycle",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 7,
     "usage": {
-      "input_tokens": 11613,
-      "output_tokens": 600,
-      "total": 12213
+      "input_tokens": 17656,
+      "output_tokens": 1058,
+      "total": 18714
     },
-    "duration_seconds": 11.371,
-    "cost_usd": 0.003796,
+    "duration_seconds": 9.288,
+    "cost_usd": 0.005931,
     "error": null,
     "checks": [
       {
@@ -86,14 +86,14 @@
     "task_id": "create-config",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 2,
+    "turns": 3,
     "usage": {
-      "input_tokens": 2616,
-      "output_tokens": 119,
-      "total": 2735
+      "input_tokens": 4029,
+      "output_tokens": 154,
+      "total": 4183
     },
-    "duration_seconds": 2.746,
-    "cost_usd": 0.000837,
+    "duration_seconds": 2.068,
+    "cost_usd": 0.001257,
     "error": null,
     "checks": [
       {
@@ -112,14 +112,14 @@
     "task_id": "create-helper-module",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 3,
+    "turns": 5,
     "usage": {
-      "input_tokens": 4818,
-      "output_tokens": 260,
-      "total": 5078
+      "input_tokens": 7279,
+      "output_tokens": 229,
+      "total": 7508
     },
-    "duration_seconds": 4.787,
-    "cost_usd": 0.001587,
+    "duration_seconds": 3.649,
+    "cost_usd": 0.002217,
     "error": null,
     "checks": [
       {
@@ -143,14 +143,14 @@
     "task_id": "fix-boundary-case",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 7,
+    "turns": 6,
     "usage": {
-      "input_tokens": 13879,
-      "output_tokens": 601,
-      "total": 14480
+      "input_tokens": 10991,
+      "output_tokens": 598,
+      "total": 11589
     },
-    "duration_seconds": 10.765,
-    "cost_usd": 0.004408,
+    "duration_seconds": 7.6,
+    "cost_usd": 0.003625,
     "error": null,
     "checks": [
       {
@@ -167,16 +167,16 @@
   },
   {
     "task_id": "fix-cache-expiry",
-    "passed": false,
-    "stop_reason": "max_turns",
-    "turns": 8,
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 5,
     "usage": {
-      "input_tokens": 19839,
-      "output_tokens": 894,
-      "total": 20733
+      "input_tokens": 9235,
+      "output_tokens": 495,
+      "total": 9730
     },
-    "duration_seconds": 12.083,
-    "cost_usd": 0.00634,
+    "duration_seconds": 5.146,
+    "cost_usd": 0.003038,
     "error": null,
     "checks": [
       {
@@ -197,12 +197,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 8208,
-      "output_tokens": 415,
-      "total": 8623
+      "input_tokens": 8514,
+      "output_tokens": 477,
+      "total": 8991
     },
-    "duration_seconds": 5.455,
-    "cost_usd": 0.002673,
+    "duration_seconds": 4.981,
+    "cost_usd": 0.002823,
     "error": null,
     "checks": [
       {
@@ -221,14 +221,14 @@
     "task_id": "fix-failing-test",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 8,
+    "turns": 7,
     "usage": {
-      "input_tokens": 15602,
-      "output_tokens": 771,
-      "total": 16373
+      "input_tokens": 13363,
+      "output_tokens": 763,
+      "total": 14126
     },
-    "duration_seconds": 10.101,
-    "cost_usd": 0.005061,
+    "duration_seconds": 8.484,
+    "cost_usd": 0.004447,
     "error": null,
     "checks": [
       {
@@ -249,12 +249,12 @@
     "stop_reason": "completed",
     "turns": 4,
     "usage": {
-      "input_tokens": 5842,
-      "output_tokens": 252,
-      "total": 6094
+      "input_tokens": 5907,
+      "output_tokens": 330,
+      "total": 6237
     },
-    "duration_seconds": 3.195,
-    "cost_usd": 0.001855,
+    "duration_seconds": 3.363,
+    "cost_usd": 0.001958,
     "error": null,
     "checks": [
       {
@@ -273,14 +273,14 @@
     "task_id": "fix-off-by-one",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 4,
+    "turns": 3,
     "usage": {
-      "input_tokens": 5568,
-      "output_tokens": 254,
-      "total": 5822
+      "input_tokens": 4049,
+      "output_tokens": 155,
+      "total": 4204
     },
-    "duration_seconds": 3.994,
-    "cost_usd": 0.001783,
+    "duration_seconds": 1.75,
+    "cost_usd": 0.001264,
     "error": null,
     "checks": [
       {
@@ -301,12 +301,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 8065,
-      "output_tokens": 280,
-      "total": 8345
+      "input_tokens": 8070,
+      "output_tokens": 360,
+      "total": 8430
     },
-    "duration_seconds": 3.83,
-    "cost_usd": 0.002486,
+    "duration_seconds": 4.837,
+    "cost_usd": 0.002575,
     "error": null,
     "checks": [
       {
@@ -327,12 +327,12 @@
     "stop_reason": "completed",
     "turns": 3,
     "usage": {
-      "input_tokens": 4337,
-      "output_tokens": 238,
-      "total": 4575
+      "input_tokens": 4322,
+      "output_tokens": 182,
+      "total": 4504
     },
-    "duration_seconds": 4.187,
-    "cost_usd": 0.001433,
+    "duration_seconds": 3.796,
+    "cost_usd": 0.001367,
     "error": null,
     "checks": [
       {
@@ -348,12 +348,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 8059,
-      "output_tokens": 517,
-      "total": 8576
+      "input_tokens": 7771,
+      "output_tokens": 425,
+      "total": 8196
     },
-    "duration_seconds": 4.929,
-    "cost_usd": 0.002745,
+    "duration_seconds": 4.398,
+    "cost_usd": 0.002566,
     "error": null,
     "checks": [
       {
@@ -377,14 +377,14 @@
     "task_id": "rename-function",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 8,
+    "turns": 5,
     "usage": {
-      "input_tokens": 13677,
-      "output_tokens": 777,
-      "total": 14454
+      "input_tokens": 7969,
+      "output_tokens": 501,
+      "total": 8470
     },
-    "duration_seconds": 8.268,
-    "cost_usd": 0.004547,
+    "duration_seconds": 4.342,
+    "cost_usd": 0.002703,
     "error": null,
     "checks": [
       {
@@ -415,12 +415,12 @@
     "stop_reason": "completed",
     "turns": 3,
     "usage": {
-      "input_tokens": 4105,
-      "output_tokens": 133,
-      "total": 4238
+      "input_tokens": 4111,
+      "output_tokens": 134,
+      "total": 4245
     },
-    "duration_seconds": 1.72,
-    "cost_usd": 0.001255,
+    "duration_seconds": 1.856,
+    "cost_usd": 0.001257,
     "error": null,
     "checks": [
       {
