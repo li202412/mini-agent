@@ -36,9 +36,8 @@ def is_summary_message(message: Message) -> bool:
 
 def summary_body(message: Message) -> str | None:
     """Summary text of a compaction message, without pinned request or notice."""
-    if not is_summary_message(message):
+    if not isinstance(message, UserMessage) or not message.content.startswith(SUMMARY_HEADER):
         return None
-    assert isinstance(message, UserMessage)
     body = message.content[len(SUMMARY_HEADER) :]
     marker = body.find(_PRESERVED_REQUEST_MARKER)
     if marker != -1:
