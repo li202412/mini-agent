@@ -6,14 +6,14 @@ English | [简体中文](README.md)
 [![Security](https://github.com/li202412/minicoding/actions/workflows/security.yml/badge.svg)](https://github.com/li202412/minicoding/actions/workflows/security.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)](#development)
 [![mypy](https://img.shields.io/badge/mypy-strict-2a6db2.svg)](#development)
-[![coverage](https://img.shields.io/badge/coverage-94.1%25-brightgreen.svg)](#development)
+[![coverage](https://img.shields.io/badge/coverage-94.6%25-brightgreen.svg)](#development)
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **A terminal coding agent written from scratch — no agent framework.** It streams OpenAI-compatible or native Anthropic Messages models, reads/writes files and runs commands in a model ↔ tool loop, persists conversations as a branching append-only JSONL session tree, layers approvals / command policy / path boundaries / audit logging, and ships an eval suite that can run against real models or verify itself offline ("every seed must fail, every reference solution must pass"); `bash` can optionally run inside a throwaway, network-less Docker container, and context size is anchored to provider-reported usage with automatic compact-and-retry on overflow.
 
 | Verifiable numbers | Evidence |
 | --- | --- |
-| **550 tests passing, 94.5% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
+| **564 tests passing, 94.6% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
 | **Python 3.12 and 3.13 on all 3 OS** (`test` + `test-py313` jobs) all green | `.github/workflows/ci.yml` |
 | **17 real-model eval tasks + ablations**: long-session compaction now passes 5/5; the compaction progress guard cuts the 4k window to 8.0 compactions/run (tokens −55%, cost/run −46%, time 1.9×) and the 8k window to 3.2 compactions/run (time 1.23×); wrap-up under a 3-turn budget scores 6/16 vs 4/16; parallel tools 4.29s vs 7.89s sequential | [`docs/results/ablation-long-session-deepseek.json`](docs/results/ablation-long-session-deepseek.json) |
 | **Three packages, one-way dependencies**: `mini_coding → mini_ai → mini_agent`, zero-dependency kernel guarded by AST tests | `tests/test_architecture.py` |
@@ -592,7 +592,7 @@ minicoding/
 │       ├── tools.py           # built-in coding tools
 │       ├── trust.py           # project trust store
 │       └── evals/             # evals: models / loader / runner / ablation / 17 built-in tasks (10 core + 7 behaviour-hard)
-├── tests/                     # 550 pytest cases (including real CLI subprocess E2E)
+├── tests/                     # 564 pytest cases (including real CLI subprocess E2E)
 │   ├── conftest.py            # autouse MINI_HOME isolation
 │   ├── test_doctor.py         # mini doctor states and --json
 │   ├── test_e2e.py            # subprocess + local mock SSE server (OpenAI & Anthropic tool loops)

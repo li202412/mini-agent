@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.12.2] - 2027-01-01
 
+### Fixed
+
+- README (zh/en) coverage badge and test-count claims synced to the current gate results (564 tests passing, 94.6% coverage).
+
 ### Changed
 
 - **Project renamed to `minicoding`**: PyPI rejected `mini-agent` as too similar to the existing `agent-mini` project, so the distribution, GitHub repository (`li202412/minicoding`), docs and CLI branding (`mini --version` prints `minicoding 0.12.2`) are now unified under one name. Console scripts are `mini` and `minicoding`; the import packages stay `mini_agent` / `mini_ai` / `mini_coding`, and the `MINI_*` environment variable prefix is unchanged. The default state directory moves from `~/.mini-agent` to `~/.minicoding` (move the folder to keep your config/sessions). First PyPI release happens under the new name.
