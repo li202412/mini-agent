@@ -9,11 +9,11 @@ English | [简体中文](README.md)
 [![coverage](https://img.shields.io/badge/coverage-94.1%25-brightgreen.svg)](#development)
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**A terminal coding agent written from scratch — no agent framework.** It streams OpenAI-compatible models, reads/writes files and runs commands in a model ↔ tool loop, persists conversations as a branching append-only JSONL session tree, layers approvals / command policy / path boundaries / audit logging, and ships an eval suite that can run against real models or verify itself offline ("every seed must fail, every reference solution must pass"); `bash` can optionally run inside a throwaway, network-less Docker container, and context size is anchored to provider-reported usage with automatic compact-and-retry on overflow.
+**A terminal coding agent written from scratch — no agent framework.** It streams OpenAI-compatible or native Anthropic Messages models, reads/writes files and runs commands in a model ↔ tool loop, persists conversations as a branching append-only JSONL session tree, layers approvals / command policy / path boundaries / audit logging, and ships an eval suite that can run against real models or verify itself offline ("every seed must fail, every reference solution must pass"); `bash` can optionally run inside a throwaway, network-less Docker container, and context size is anchored to provider-reported usage with automatic compact-and-retry on overflow.
 
 | Verifiable numbers | Evidence |
 | --- | --- |
-| **513 tests passing, 94.1% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
+| **550 tests passing, 94.5% coverage**, zero mypy-strict and ruff findings | `make gate`, CI logs |
 | **Python 3.12 and 3.13 on all 3 OS** (`test` + `test-py313` jobs) all green | `.github/workflows/ci.yml` |
 | **17 real-model eval tasks + ablations**: long-session compaction now passes 5/5; the compaction progress guard cuts the 4k window to 8.0 compactions/run (tokens −55%, cost/run −46%, time 1.9×) and the 8k window to 3.2 compactions/run (time 1.23×); wrap-up under a 3-turn budget scores 6/16 vs 4/16; parallel tools 4.29s vs 7.89s sequential | [`docs/ablation-long-session-deepseek.json`](docs/ablation-long-session-deepseek.json) |
 | **Three packages, one-way dependencies**: `mini_coding → mini_ai → mini_agent`, zero-dependency kernel guarded by AST tests | `tests/test_architecture.py` |
@@ -28,7 +28,7 @@ The project is split into three packages with one-way dependencies guarded by te
 | Package | Responsibility | Depends on |
 | --- | --- | --- |
 | `mini_agent` | Pure kernel: messages, events, provider protocol, tool protocol, agent loop, harness, session tree | Standard library only |
-| `mini_ai` | Model access: OpenAI-compatible streaming client, error classification, retries/backoff, deterministic FakeProvider | `mini_agent` + `httpx` |
+| `mini_ai` | Model access: OpenAI-compatible and Anthropic Messages streaming clients, error classification, retries/backoff, deterministic FakeProvider | `mini_agent` + `httpx` |
 | `mini_coding` | Coding application layer: CodingSession wiring, built-in tools, approvals, compaction, system prompt, skills, trust, sub-agents, MCP, CLI, evals | Both above + `rich` |
 
 > The design is inspired by agent frameworks such as Pi / Tau (loop kernel, streaming events, tool protocol, session tree, layered dependencies). The code is an independent implementation and does not copy upstream source.
@@ -53,7 +53,7 @@ The project is split into three packages with one-way dependencies guarded by te
 - **Hardening and security boundaries**: `bash` supports local-shell and Docker-sandbox execution backends; atomic writes for `write` / `edit` / history / eval saves / session headers; consistent redaction of error messages and audit logs via `mini_ai.redact` (model output and tool bodies are not globally redacted); `read` detects NUL bytes across the whole streamed file; MCP tool output is capped at 20,000 chars (head + tail kept); POSIX warning when `config.toml` is readable by other users (`chmod 600` hint)
 - **Optional Docker sandbox**: with `sandbox = "docker"` (or `--sandbox docker` / `MINI_SANDBOX=docker`), `bash` runs in a throwaway container (`--rm --network none --memory 512m --cpus 1 --pids-limit 256 --security-opt no-new-privileges`) with only the workspace mounted at `/workspace`; timeout/cancel issues `docker kill`; default is the `local` shell; sub-agents inherit the setting; `mini doctor` checks Docker availability; documented as blast-radius reduction, not a complete security boundary
 - **Anchored context accounting and overflow recovery**: the next request size is anchored to the latest successful `usage.input_tokens` and only messages after that assistant message are estimated (falling back to the full estimate when no anchor is valid); the anchor is invalidated on model change, compaction, or session switch; a provider context overflow (HTTP 400/413 with length markers) triggers one forced compaction and retry of the same history via `AgentHarness.continue_loop()`, without duplicating the user message
-- **Cost, timing and cache affinity**: every response stores `ResponseTiming(time_to_first_output_ms, total_duration_ms)` in the session JSONL; the terminal shows `ttft=/speed=/cost=`; `mini eval` tables/JSON include `cost_usd`; `[pricing."<model>"]` overrides prices and unset `context_limit` defaults to the model catalog; OpenAI-compatible requests carry `prompt_cache_key` bound to the durable session id (omitted for compaction summaries and sub-agents)
+- **Cost, timing and cache affinity**: every response stores `ResponseTiming(time_to_first_output_ms, total_duration_ms)` in the session JSONL; the terminal shows `ttft=/speed=/cost=`; `mini eval` tables/JSON include `cost_usd`; `[pricing."<model>"]` overrides prices and unset `context_limit` defaults to the model catalog; OpenAI-compatible requests carry `prompt_cache_key` bound to the durable session id (omitted for compaction summaries and sub-agents; ignored on Anthropic, which has no such field)
 - **CLI experience**: `--config PATH` for the main CLI and `mini eval`; `mini doctor [--config] [--cwd] [--json]` checks Python, config, API key, workspace, trust, state directory, and MCP configuration
 - **Context compaction**: token estimation triggers a threshold; older messages are rendered as a single transcript message for summarization (no raw tool_calls replay, so the model cannot continue the conversation or emit tool-call markup), and the summary message always pins the current user request verbatim plus a continuation notice; a `compaction` entry records `preserved_request`; split points never separate a tool_call from its result; compaction only runs when it can make progress (`plan_compaction` skips summary-only or too-small prefixes and folds more real exchanges into the summary instead), and a previous summary is rendered as a `## Previous summary` section with merge/concise instructions; the long-session task passes 5/5 after compaction
 - **Deterministic system prompt**: base → workspace/platform → tool conventions → AGENTS.md → skills index
@@ -88,8 +88,8 @@ See [`docs/design.md`](docs/design.md) (Chinese) for the full rationale.
               ▼                                           ▼
       ┌───────────────┐                          ┌────────────────┐
       │    mini_ai    │                          │   mini_agent   │
-      │ OpenAI compat │ ───────────────────────▶ │ loop / harness │
-      │ retry / errors│                          │ events / tools │
+      │ API adapters  │ ───────────────────────▶ │ loop / harness │
+      │ retry/errors  │                          │ events / tools │
       │ FakeProvider  │                          │ session tree   │
       └───────────────┘                          └────────────────┘
 ```
@@ -133,13 +133,28 @@ export MINI_MODEL=qwen2.5-coder:7b
 uv run mini "Write a quicksort"
 ```
 
+Native Anthropic Messages protocol (official Claude endpoint or DeepSeek's Anthropic-compatible endpoint):
+
+```bash
+# Official Anthropic
+export MINI_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=sk-ant-...
+export MINI_MODEL=claude-sonnet-4-5     # already the default on anthropic
+
+# Or DeepSeek's Anthropic-compatible endpoint (verified 17/17)
+uv run mini --provider anthropic --base-url https://api.deepseek.com/anthropic --model deepseek-chat "Summarize README.md"
+```
+
 ### Environment variables
 
 | Variable | Description | Default |
 | --- | --- | --- |
 | `OPENAI_API_KEY` / `MINI_API_KEY` | API key (`MINI_API_KEY` takes precedence) | none |
-| `MINI_BASE_URL` | OpenAI-compatible endpoint | `https://api.openai.com/v1` |
-| `MINI_MODEL` | Model name | `gpt-4o-mini` |
+| `ANTHROPIC_API_KEY` | Anthropic protocol API key (read after `MINI_API_KEY`, before `OPENAI_API_KEY`) | none |
+| `MINI_PROVIDER` | Protocol: `openai` or `anthropic` (`--provider` overrides) | `openai` |
+| `MINI_BASE_URL` / `ANTHROPIC_BASE_URL` | Endpoint (`MINI_BASE_URL` wins; `ANTHROPIC_BASE_URL` is an anthropic-only fallback) | `https://api.openai.com/v1` for openai; `https://api.anthropic.com` for anthropic |
+| `MINI_MODEL` | Model name | `gpt-4o-mini` for openai; `claude-sonnet-4-5` for anthropic |
+| `MINI_MAX_OUTPUT_TOKENS` | `max_tokens` on Anthropic requests (`max_output_tokens`) | `8192` |
 | `MINI_CONTEXT_LIMIT` | Context token budget (auto-compacts above 80%) | `128000` |
 | `MINI_APPROVAL` | Approval mode: `ask` / `auto` / `readonly` | `ask` |
 | `MINI_PARALLEL_TOOLS` | Parallel tool calls: `0/false/off/no` disables, `1/true/on/yes` enables | enabled |
@@ -156,6 +171,8 @@ uv run mini "Write a quicksort"
 api_key = "sk-..."
 base_url = "https://api.deepseek.com/v1"
 model = "deepseek-chat"
+provider = "openai"         # openai / anthropic (native Anthropic Messages)
+max_output_tokens = 8192    # max_tokens for Anthropic requests
 approval = "ask"            # ask / auto / readonly
 max_turns = 12
 context_limit = 128000
@@ -191,7 +208,7 @@ timeout_seconds = 30
 - Precedence: **CLI flags > environment variables > `config.toml` > built-in defaults**
 - Defaults to `$MINI_HOME/config.toml`; use `--config PATH` (main CLI and `mini eval`) for another path
 - `--no-compact`, `--no-agents-md`, `--no-parallel-tools` override the file only when explicitly passed
-- Unknown keys, type errors, invalid `approval`, invalid `[policy]` regexes, missing `command` or non-positive `timeout_seconds` in `mcp_servers.<name>` raise `ConfigError` and exit with code 2
+- Unknown keys, type errors, invalid `approval` or `provider`, invalid `[policy]` regexes, missing `command` or non-positive `timeout_seconds` in `mcp_servers.<name>` raise `ConfigError` and exit with code 2
 - On POSIX, a config file readable by group/others (`mode & 0o077`) logs a `chmod 600` warning without blocking startup
 - Storing `api_key` in a local file is convenient for development; protect the file or use environment variables in CI / shared environments
 
@@ -200,7 +217,8 @@ timeout_seconds = 30
 | Flag | Description |
 | --- | --- |
 | `-m/--model` | Override the model name |
-| `--base-url` | Override the endpoint URL |
+| `--base-url` | Override base URL (Anthropic supports root `/anthropic` or URLs ending in `/v1`) |
+| `--provider {openai,anthropic}` | Select protocol (default `MINI_PROVIDER` / `config.toml` or `openai`) |
 | `--config PATH` | Path to `config.toml` (default `$MINI_HOME/config.toml`) |
 | `--cwd` | Tool workspace directory (default: current directory) |
 | `--session PATH` | Use or create a session file |
@@ -219,7 +237,7 @@ timeout_seconds = 30
 
 Subcommands:
 
-- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH] [--config PATH]`: run evals, save baselines, compare
+- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH] [--config PATH] [--provider {openai,anthropic}] [--model NAME] [--base-url URL]`: run evals, save baselines, compare
 - `mini sessions [--prune] [--keep N]`: list saved sessions; `--prune` deletes old ones (keeps the newest 20 in each session directory by default, `--keep` requires `--prune`, also prunes `sessions/subagents/`)
 - `mini doctor [--config PATH] [--cwd PATH] [--json]`: environment self-check; exits 1 when any check fails, 0 otherwise (`warn` is not a failure)
 
@@ -491,7 +509,20 @@ Real-model run (`deepseek-chat`, 2027-01-01, 17 tasks, final-turn wrap-up enable
 - **Most of 0.10.1's 16.2 compactions/run were no-ops**: diagnostics showed 16 of 19 compactions had `removed=1` — the prefix contained only the previous summary message, because `safe_split_index` kept the split after the summary to preserve the newest tool exchange. Every turn rewrote the summary, occasionally growing tokens (`1774→1793`) and the summary itself (571→744 tokens) while still re-triggering; another split folded only a ~40-token write exchange into a large summary at the cost of a full summary request.
 - **Three changes** (spec 0004): (1) `plan_compaction` requires the prefix to contain real messages that reclaim at least `max(1, keep_tokens // 8)` tokens; otherwise it advances the split to the next safe tool-exchange boundary so more real exchanges are folded into the summary, and returns `None` when no such boundary exists (no pointless compaction); (2) `render_transcript` renders a previous summary as `## Previous summary` (without duplicating the pinned request or continuation notice), and the summary prompt asks to merge the previous summary, stay under 200 words and drop superseded details; (3) `CodingSession._can_compact()` gates the pre-prompt, mid-loop and overflow-recovery checks so skipped compactions emit no orphan `CompactionStarted` and no summary request.
 - **Gains and costs, recorded honestly**: 4k baseline passes 5/5 with 8.0 compactions/run (−51%), 73445 tokens (−26% vs 0.10.1; −55% vs no-compaction), $0.0240/run (−46% vs no-compaction) and 23.8s (still 1.9× no-compaction, since each summary is a separate LLM request). The 8k `wide-context` variant passes 5/5 with 3.2 compactions/run, 103951 tokens (−36% vs no-compaction), $0.0303/run (−32%) and 15.6s (1.23×): at a window closer to real proportions it recovers the cost/time advantage; 4k saves more tokens/cost but pays latency, while 8k is faster but keeps more verbatim context.
-- **Known limitations**: summaries still measure ~420–700 tokens (the 200-word target is not reliably met), and the 4k window still compacts fairly often. Next: native Anthropic provider. The old 0.10.0/0.10.1 long-session numbers are superseded by these results.
+- **Known limitations**: summaries still measure ~420–700 tokens (the 200-word target is not reliably met), and the 4k window still compacts fairly often. The old 0.10.0/0.10.1 long-session numbers are superseded by these results.
+
+### Anthropic native protocol comparison (0.12.0)
+
+The same `deepseek-chat` model run on the same 17 tasks over OpenAI Chat Completions vs Anthropic Messages (`mini eval --provider anthropic --base-url https://api.deepseek.com/anthropic --model deepseek-chat --timeout 180 --save docs/eval-anthropic-deepseek-chat.json`, spec [`0005`](docs/specs/0005-anthropic-provider.md)):
+
+| Protocol | Passed | Total tokens (input / output) | Total time | Total cost (reference price) | long-session turns / compactions |
+| --- | --- | --- | --- | --- | --- |
+| OpenAI Chat Completions (`https://api.deepseek.com/v1`) | 17/17 | 209,672 (197,680 / 11,992) | 94.19s | $0.0666 | 19 turns / 8 compactions |
+| Anthropic Messages (`https://api.deepseek.com/anthropic`) | **17/17** | 228,125 (213,987 / 14,138, +8.8%) | 101.89s (+8.2%) | $0.0733 | 24 turns / 12 compactions |
+
+- **Takeaway**: the same model passes 17/17 over native Anthropic Messages (including mid-loop compaction and parallel tool tasks). Aggregate tokens/time differ by ~8%, but per-task changes point in both directions (e.g. `fix-cache-expiry` drops from 18.2k to 13.1k), consistent with single-run model variance rather than a protocol advantage or regression; multi-repeat ablations would be needed for a stronger claim.
+- **Verification scope**: no official `ANTHROPIC_API_KEY` was configured here, so `api.anthropic.com` itself was not hit. Offline tests pin official Claude event shapes (`thinking`/`signature`/`input_json_delta`/`stop_reason`/`usage`) via `httpx.MockTransport`; live verification uses DeepSeek's Anthropic-compatible endpoint plus a subprocess E2E test for the CLI tool loop.
+- **Protocol details**: `tool_use`/`tool_result` blocks with adjacent-role merging for strict alternation, `partial_json` accumulation until block stop, `max_tokens` mapped to `length` (triggering the terminal truncation warning), retryable `529` overloaded responses, and `prompt is too long` classified as `context_overflow` for compact-and-retry recovery; `cache_key` is ignored on Anthropic.
 
 ### Ablations and stability
 
@@ -639,12 +670,12 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for collaboration conventions, [SECURITY.
 
 ## Release
 
-Repository: <https://github.com/li202412/mini-agent>. `0.10.0` was released as tag `v0.10.0` / GitHub Release; `0.10.1` (pinned user request across compaction, transcript-based summary request) was released as tag `v0.10.1`; `0.11.0` (compaction progress guard, previous-summary merging and 8k window re-test) is released as tag `v0.11.0`, while PyPI still awaits trusted-publisher setup. Manual steps:
+Repository: <https://github.com/li202412/mini-agent>. `0.11.0` (compaction progress guard and 8k re-test) was released as tag `v0.11.0`; `0.12.0` (native Anthropic Messages provider) is released as tag `v0.12.0`, while PyPI still awaits trusted-publisher setup. Manual steps:
 
 1. Sync versions: `project.version` in `pyproject.toml` and `__version__` in `src/mini_agent/__init__.py`, then run `uv lock` (CI checks both match).
 2. Update `CHANGELOG.md` and commit.
 3. Configure PyPI trusted publishing: owner `li202412`, repo `mini-agent`, workflow `publish.yml`, environment `pypi`.
-4. Tag and push: `git tag v0.11.0 && git push origin v0.11.0`.
+4. Tag and push: `git tag v0.12.0 && git push origin v0.12.0`.
 5. Create a GitHub Release for the tag; `publish.yml` triggers only on `release: published` and verifies `pyproject.toml`, `__version__`, and the tag (without `v`) all match before building and publishing via PyPI trusted publishing.
 6. After publishing, verify with `uv tool install mini-agent` and `mini --version`.
 
@@ -682,8 +713,9 @@ Repository: <https://github.com/li202412/mini-agent>. `0.10.0` was released as t
 - [x] 0.10.0 released: final-turn wrap-up, long-session mid-loop compaction task and task-level compaction settings, `compactions` metric
 - [x] 0.10.1 released: compaction pins the current user request verbatim plus a continuation notice, transcript-based summary request (fixes early stop/format drift and DSML summary pollution), long-session task passing 5/5, spec in `docs/specs/0003-preserve-request-across-compaction.md`
 - [x] 0.11.0 released: compaction progress guard (skip summary-only or too-small splits, fold more real exchanges into the summary), previous-summary merge/concise prompt and 8k window re-test; long-session 4k 5/5, 8.0 compactions/run (tokens −55%, cost −46%, time 1.9×), 8k 3.2 compactions/run (time 1.23×), spec in `docs/specs/0004-compaction-progress-and-window.md`
-- [ ] Next: native Anthropic provider, first PyPI release
-- [ ] Optional next steps: native Anthropic provider, containerised exec backend, real tokenizer and cost accounting
+- [x] 0.12.0 released: native Anthropic Messages provider (`mini_ai/anthropic.py`, `--provider anthropic` / `MINI_PROVIDER` / `provider = "anthropic"`, tool-use/thinking stream parsing, 529 retry and overflow classification), verified 17/17 on DeepSeek's Anthropic-compatible endpoint; spec in `docs/specs/0005-anthropic-provider.md`
+- [ ] Next: first PyPI release via trusted publisher, Anthropic prompt caching (`cache_control`)
+- [ ] Optional next steps: Anthropic `cache_control` prompt caching, real tokenizer, stricter summary-length budget
 - [ ] TUI / JSONL RPC / plugin system (explicit non-goals, revisit on demand)
 
 ## Layout
@@ -711,6 +743,7 @@ mini-agent/
 │   │   ├── retry.py           # retry policy and cancellable backoff
 │   │   ├── stream.py          # SSE stream parser
 │   │   ├── openai_compatible.py  # OpenAI-compatible client (with stream_options fallback)
+│   │   ├── anthropic.py       # Native Anthropic Messages client (tool blocks, SSE, 529/overflow)
 │   │   └── fake.py            # FakeProvider
 │   └── mini_coding/           # coding application layer
 │       ├── approvals.py       # approval policy / previews / before_tool_call
@@ -731,10 +764,11 @@ mini-agent/
 │       ├── tools.py           # built-in coding tools
 │       ├── trust.py           # project trust store
 │       └── evals/             # evals: models / loader / runner / ablation / 17 built-in tasks (10 core + 7 behaviour-hard)
-├── tests/                     # 513 pytest cases (including real CLI subprocess E2E)
+├── tests/                     # 550 pytest cases (including real CLI subprocess E2E)
 │   ├── conftest.py            # autouse MINI_HOME isolation
 │   ├── test_doctor.py         # mini doctor states and --json
-│   ├── test_e2e.py            # subprocess + local mock SSE server
+│   ├── test_e2e.py            # subprocess + local mock SSE server (OpenAI & Anthropic tool loops)
+│   ├── test_anthropic.py      # Anthropic provider offline MockTransport and config tests
 │   ├── test_path_safety.py    # path-boundary regressions: symlink escapes / escaping walk entries
 │   ├── test_eval_quality.py   # eval meta-tests: seeds must fail, reference solutions must pass
 │   ├── test_ablation.py       # ablation orchestration, variance stats, rendering/JSON and EvalOptions
@@ -750,6 +784,7 @@ mini-agent/
 │   ├── design.md              # design notes and trade-offs (with a decision quick-index)
 │   ├── demo.svg               # README terminal demo (reproducible)
 │   ├── eval-baseline-deepseek-chat.json  # deepseek-chat 17-task baseline (17/17, with cost_usd and compactions)
+│   ├── eval-anthropic-deepseek-chat.json # Anthropic Messages 17-task run (17/17)
 │   ├── ablation-deepseek-chat.json       # 5-variant ablation and repeatability results (16 tasks, pre-wrap-up)
 │   ├── ablation-parallel-deepseek.json   # parallel vs sequential tool ablation
 │   ├── ablation-wrap-up-deepseek.json    # final-turn wrap-up ablation (normal budget)
@@ -758,7 +793,8 @@ mini-agent/
 │   ├── specs/0001-final-turn-wrap-up.md  # wrap-up spec (problem → options → verification)
 │   ├── specs/0002-long-session-mid-loop-compaction.md # long-session compaction task spec and results
 │   ├── specs/0003-preserve-request-across-compaction.md # pinned request / transcript summary spec and re-test
-│   └── specs/0004-compaction-progress-and-window.md # compaction progress guard and 8k-window re-test spec
+│   ├── specs/0004-compaction-progress-and-window.md # compaction progress guard and 8k-window re-test spec
+│   └── specs/0005-anthropic-provider.md # native Anthropic Messages provider spec and comparison
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml

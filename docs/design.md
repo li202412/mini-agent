@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.11.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.12.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 核心决策速查（讲解顺序）
 
@@ -17,6 +17,7 @@
 | 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 长会话任务；修复后 5/5 通过（0.10.0 为 2/3）；后续由关键取舍 30 把 4k 压缩降到 8.0 次/run | 关键取舍 28、29、30 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/specs/0003-preserve-request-across-compaction.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
 | 13 | 压缩不丢任务约束 | 摘要请求改单条转写消息、压缩消息固定请求原文 + 继续执行指令；5/5 通过，成本 −22%/tokens −39%（0.10.1 时小窗压缩 16 次/run） | 关键取舍 29 | `docs/specs/0003-preserve-request-across-compaction.md`、`tests/test_compaction.py` |
 | 14 | 压缩只做有进展的压缩 | `plan_compaction` 跳过仅剩摘要或回收 < keep/8 的切分，把更多真实交换折进摘要；4k 压缩 16.2→8.0 次/run（tokens −55%/成本 −46%），8k 3.2 次/run（耗时 1.23×） | 关键取舍 30 | `docs/specs/0004-compaction-progress-and-window.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_compaction.py` |
+| 15 | 原生 Anthropic Provider | 在 `mini_ai` 实现 Messages API 流式客户端（不动内核协议）：`tool_use`/`tool_result` 块、严格交替合并、`partial_json` 累积、缓存 token 计入输入锚定；同模型真机 17/17 | 关键取舍 31 | `docs/specs/0005-anthropic-provider.md`、`src/mini_ai/anthropic.py`、`tests/test_anthropic.py`、`docs/eval-anthropic-deepseek-chat.json` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -33,7 +34,7 @@
 
 - TUI、JSONL RPC、插件市场、OAuth、本地推理、图片输入
 - 完整沙箱（审批与路径校验不是安全隔离，真正的隔离靠容器/OS 权限）
-- 多 Provider 适配（只做 OpenAI 兼容协议，覆盖大多数模型服务）
+- 多 Provider 适配（原生支持 OpenAI Chat Completions 与 Anthropic Messages，其余模型服务复用 OpenAI 兼容协议）
 
 ## 分层与依赖方向
 
@@ -309,6 +310,15 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **实测（`docs/ablation-long-session-deepseek.json`，baseline ×5 / wide-context ×5 / no-compaction ×3）**：4k `baseline` **5/5**、19.6 轮、**8.0 次压缩**、73,445 tokens、23.8s、$0.0240/run（对比 0.10.1：16.2 次、98,851 tokens、36.9s、$0.0352/run；对比 no-compaction 161,262 tokens、$0.0447/run 为 tokens −55%、成本 −46%，耗时 1.9×）；8k `wide-context`（`Variant.context_limit=8000`）**5/5**、18.6 轮、3.2 次压缩、103,951 tokens、15.6s、$0.0303/run（对比 no-compaction tokens −36%、成本 −32%、耗时 1.23×）。17 任务全量 **17/17**、209,672 tokens、94.19s、$0.0666（长会话 19 轮、70,500 tokens、22.74s、$0.0230；0.10.1 为 236,162 tokens、116.12s、$0.0788）
 - **权衡与限制**：4k 更省 token/成本但摘要调用仍较多、延迟 1.9×；8k 更快但保留原文更多、token 略高；摘要输出仍约 420–700 tokens（200 词目标未严格达成）；`tests/test_evals.py` 任务级压缩测试改为两次工具调用，以符合「只做有进展压缩」的新语义
 
+### 31. 原生 Anthropic Messages Provider（0.12.0）
+
+- **不动内核协议**：`ModelProvider.stream(messages, system_prompt, tools, cancel, cache_key)` 与 `ProviderEvent` 完全不变；新适配器 `mini_ai/anthropic.py` 只用 `httpx`（不引入官方 `anthropic` SDK），复用 `build_client`、`RetryPolicy`、`parse_sse_data`/`parse_chunk` 与 `redact_secrets`。`cache_key` 按协议签名接收但忽略（Anthropic 没有 `prompt_cache_key`；`cache_control` prompt caching 暂不支持）
+- **消息与工具转换**：`to_anthropic_messages` 把 system 提示放到 payload 顶层 `system` 字段，历史转成 `text` / `tool_use` / `tool_result` 内容块；`ToolResultMessage` 归入 user turn 的 `tool_result` 块（`is_error` 为真才带上），相邻同 role 消息合并成一条，保证严格交替且并行工具结果不会被拆成多条 user；`to_anthropic_tools` 把 OpenAI `function.parameters` 转为 `input_schema`
+- **SSE 与 usage**：`content_block_delta` 支持 `text_delta`/`thinking_delta` 即时转发与 `input_json_delta.partial_json` 累积（`content_block_stop` 或流末尾统一产出 `ToolCallReady`；start 的 `input` 作为空增量回退；`signature_delta` 忽略，历史不保存 thinking 签名）；`stop_reason` 映射 `max_tokens`→`length`（触发终端截断提示）、`tool_use`→`tool_calls`、其余→`stop`；`input_tokens` 计入 `cache_read_input_tokens + cache_creation_input_tokens` 以防锚定上下文在缓存命中时被严重低估，`output_tokens` 取最新累计值，流末尾只发一次 `ProviderDone`
+- **重试与溢出**：HTTP `529` overloaded 与 `overloaded_error`/`api_error`/`rate_limit_error` 流内错误可重试（已有输出后不重试）；HTTP 400/413 `prompt is too long` 归类 `context_overflow` 接入强制压缩 + `continue_loop()`；Anthropic `max_tokens` 必填，默认 8192（`max_output_tokens` 配置）
+- **配置与选择**：`Settings.provider`（`openai`/`anthropic`）与 `max_output_tokens`，来自 `--provider` / `MINI_PROVIDER` / `config.toml` 的 `provider` 与 `max_output_tokens`；`provider="anthropic"` 默认 base_url `https://api.anthropic.com`（支持 `ANTHROPIC_BASE_URL`；URL 以 `/v1` 结尾时拼 `/messages`，否则拼 `/v1/messages`）、默认模型 `claude-sonnet-4-5`；Key 顺序 `MINI_API_KEY` → `ANTHROPIC_API_KEY` → `OPENAI_API_KEY` → `config.toml`；`mini eval` 与 `scripts/run_ablation.py` 同样支持 `--provider` / `provider`
+- **真实验证**：本机无官方 `ANTHROPIC_API_KEY`，用 DeepSeek 的 Anthropic 兼容端点 `https://api.deepseek.com/anthropic` 跑 `deepseek-chat` 17 任务 **17/17**（228,125 tokens、101.89s、$0.0733；long-session 24 轮、12 次压缩），OpenAI 协议对照为 **17/17**（209,672 tokens、94.19s、$0.0666；long-session 19 轮、8 次）。单次运行差异（tokens +8.8%）在各任务上方向不一，视为模型行为波动而非协议差异；官方 Claude 事件格式由离线 `httpx.MockTransport` 测试钉住
+
 ## 错误处理约定
 
 - 工具业务错误（文件不存在、替换不唯一、命令非零退出、超时、MCP 错误）作为 `AgentToolResult(is_error=True)` 回传给模型
@@ -322,9 +332,9 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
 - 会话加密、全文搜索与导出尚未提供；计时是请求墙钟时间（TTFT 为流内首个输出到达），不含前端渲染耗时
-- mid-loop 压缩已通过内核 `before_turn` 钩子支持；0.10.1 固定请求原文并把摘要请求改成单条转写消息后长会话 5/5；0.11.0 的 `plan_compaction` 进度守卫跳过仅剩摘要或回收过小的切分（改为把更多真实交换折进摘要），4k 窗口压缩 16.2→8.0 次/run、tokens −55%/成本 −46%（对比关闭压缩），但延迟仍 1.9×；8k 窗口 3.2 次/run、延迟 1.23×。摘要输出仍约 420–700 tokens（200 词目标未严格达成）；下一步做 Anthropic 原生 Provider。并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
+- mid-loop 压缩已通过内核 `before_turn` 钩子支持；0.10.1 固定请求原文并把摘要请求改成单条转写消息后长会话 5/5；0.11.0 的 `plan_compaction` 进度守卫跳过仅剩摘要或回收过小的切分（改为把更多真实交换折进摘要），4k 窗口压缩 16.2→8.0 次/run、tokens −55%/成本 −46%（对比关闭压缩），但延迟仍 1.9×；8k 窗口 3.2 次/run、延迟 1.23×。摘要输出仍约 420–700 tokens（200 词目标未严格达成）；0.12.0 已加入原生 Anthropic Provider（真机 17/17）。并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
-- 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
+- 原生支持 OpenAI Chat Completions 与 Anthropic Messages；不内置 Gemini 原生协议与 Anthropic OAuth/订阅登录；Anthropic `cache_control` prompt caching 与 thinking 签名回传未实现（thinking 只流式展示，`cache_key` 对 Anthropic 忽略）；缓存 token 计入 input_tokens，成本按参考价近似而非缓存价
 - token 估算按字符近似（有 Provider usage 锚点时只用于增量），不引入精确 tokenizer；成本按 `[pricing]` 参考单价估算而非账单级精确值
 - 流中断不续传；请求失败按重试策略整体重发
 - shell 补全、Windows `readline` 上下键历史未提供（保持运行时依赖仅 `httpx` + `rich`）

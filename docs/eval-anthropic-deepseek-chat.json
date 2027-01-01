@@ -1,0 +1,491 @@
+[
+  {
+    "task_id": "add-function-and-use",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 4,
+    "usage": {
+      "input_tokens": 5944,
+      "output_tokens": 353,
+      "total": 6297
+    },
+    "duration_seconds": 3.633,
+    "cost_usd": 0.001993,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "strings.py contains 'def whisper('",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "main.py contains 'whisper('",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python main.py",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "add-upper-flag",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 7,
+    "usage": {
+      "input_tokens": 12702,
+      "output_tokens": 698,
+      "total": 13400
+    },
+    "duration_seconds": 6.669,
+    "cost_usd": 0.004197,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -c \"import subprocess, sys; out = subprocess.check_output([sys.executable, '-m', 'app', 'hello', '--upper']); assert out.decode().strip() == 'HELLO', out\"",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "break-import-cycle",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 5,
+    "usage": {
+      "input_tokens": 8537,
+      "output_tokens": 467,
+      "total": 9004
+    },
+    "duration_seconds": 4.54,
+    "cost_usd": 0.002819,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python demo.py",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "create-config",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 2,
+    "usage": {
+      "input_tokens": 2612,
+      "output_tokens": 98,
+      "total": 2710
+    },
+    "duration_seconds": 0.93,
+    "cost_usd": 0.000813,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "config.json exists",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -c \"import json; d = json.load(open('config.json')); assert d['name'] == 'mini' and d['version'] == 2\"",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "create-helper-module",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 4,
+    "usage": {
+      "input_tokens": 5907,
+      "output_tokens": 244,
+      "total": 6151
+    },
+    "duration_seconds": 2.692,
+    "cost_usd": 0.001863,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "greet.py exists",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "greet.py contains 'def greet'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "fix-boundary-case",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 7,
+    "usage": {
+      "input_tokens": 13596,
+      "output_tokens": 903,
+      "total": 14499
+    },
+    "duration_seconds": 8.905,
+    "cost_usd": 0.004664,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "parser.py contains '<= 0'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "fix-cache-expiry",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 6,
+    "usage": {
+      "input_tokens": 12254,
+      "output_tokens": 893,
+      "total": 13147
+    },
+    "duration_seconds": 7.533,
+    "cost_usd": 0.004291,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "expiry.py does not contain 'now - created_at < ttl'",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "fix-config-precedence",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 5,
+    "usage": {
+      "input_tokens": 8502,
+      "output_tokens": 676,
+      "total": 9178
+    },
+    "duration_seconds": 5.125,
+    "cost_usd": 0.003039,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -c \"from config import load_config; assert load_config({'port': '7000'}, {'port': 9000})['port'] == '7000'; assert load_config({}, {'host': 'db'})['host'] == 'db'\"",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "fix-failing-test",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 7,
+    "usage": {
+      "input_tokens": 12004,
+      "output_tokens": 638,
+      "total": 12642
+    },
+    "duration_seconds": 6.662,
+    "cost_usd": 0.003943,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "calculator.py contains 'a * b'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "fix-import",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 4,
+    "usage": {
+      "input_tokens": 5574,
+      "output_tokens": 185,
+      "total": 5759
+    },
+    "duration_seconds": 2.286,
+    "cost_usd": 0.001708,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "main.py contains 'from pkg.helper import double'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python main.py",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "fix-off-by-one",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 4,
+    "usage": {
+      "input_tokens": 5694,
+      "output_tokens": 286,
+      "total": 5980
+    },
+    "duration_seconds": 2.509,
+    "cost_usd": 0.001852,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "math_utils.py contains 'return a + b'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "math_utils.py does not contain 'a + b + 1'",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "fix-retry-boundary",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 5,
+    "usage": {
+      "input_tokens": 8869,
+      "output_tokens": 528,
+      "total": 9397
+    },
+    "duration_seconds": 6.666,
+    "cost_usd": 0.002975,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -c \"from retry import should_retry; assert not should_retry(3, 3, 503); assert should_retry(2, 3, 503); assert not should_retry(1, 3, 400)\"",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "long-session-compaction",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 24,
+    "usage": {
+      "input_tokens": 85932,
+      "output_tokens": 6803,
+      "total": 92735
+    },
+    "duration_seconds": 30.851,
+    "cost_usd": 0.030685,
+    "compactions": 12,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python verify.py",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "parallel-independent-checks",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 3,
+    "usage": {
+      "input_tokens": 4340,
+      "output_tokens": 203,
+      "total": 4543
+    },
+    "duration_seconds": 3.745,
+    "cost_usd": 0.001395,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "command succeeds: python -c \"lines = [line.strip() for line in open('result.txt', encoding='utf-8') if line.strip()]; assert lines == ['alpha', 'bravo', 'charlie'], lines\"",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "remove-unused-function",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 5,
+    "usage": {
+      "input_tokens": 7756,
+      "output_tokens": 395,
+      "total": 8151
+    },
+    "duration_seconds": 3.735,
+    "cost_usd": 0.002529,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "utils.py does not contain 'legacy_helper'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "utils.py contains 'def normalize'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python -m pytest -q",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "rename-function",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 6,
+    "usage": {
+      "input_tokens": 9659,
+      "output_tokens": 634,
+      "total": 10293
+    },
+    "duration_seconds": 4.053,
+    "cost_usd": 0.003305,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "utils.py contains 'def welcome('",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "utils.py does not contain 'def greet('",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "app.py contains 'welcome('",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "command succeeds: python app.py",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  },
+  {
+    "task_id": "search-and-report",
+    "passed": true,
+    "stop_reason": "completed",
+    "turns": 3,
+    "usage": {
+      "input_tokens": 4105,
+      "output_tokens": 134,
+      "total": 4239
+    },
+    "duration_seconds": 1.359,
+    "cost_usd": 0.001256,
+    "compactions": 0,
+    "error": null,
+    "checks": [
+      {
+        "description": "todos.txt contains 'docs/notes.md'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "todos.txt contains 'src/a.py'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "todos.txt contains 'src/c.py'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "todos.txt does not contain 'src/b.py'",
+        "passed": true,
+        "detail": ""
+      },
+      {
+        "description": "todos.txt does not contain 'README.md'",
+        "passed": true,
+        "detail": ""
+      }
+    ]
+  }
+]

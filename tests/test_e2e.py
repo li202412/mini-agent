@@ -24,6 +24,10 @@ _CLEARED_ENV_KEYS = (
     "MINI_PARALLEL_TOOLS",
     "MINI_CONTEXT_LIMIT",
     "MINI_REQUEST_TIMEOUT",
+    "MINI_PROVIDER",
+    "ANTHROPIC_API_KEY",
+    "ANTHROPIC_BASE_URL",
+    "MINI_MAX_OUTPUT_TOKENS",
 )
 
 
@@ -142,3 +146,136 @@ def test_cli_sessions_prune(tmp_path: Path) -> None:
     assert result.returncode == 0
     assert "deleted 2" in result.stdout
     assert len(list(sessions.glob("*.jsonl"))) == 1
+
+
+class _AnthropicMockHandler(BaseHTTPRequestHandler):
+    bodies: list[dict[str, Any]] = []
+
+    def do_POST(self) -> None:  # noqa: N802
+        length = int(self.headers.get("Content-Length", "0"))
+        body = json.loads(self.rfile.read(length).decode("utf-8"))
+        type(self).bodies.append(body)
+        assert self.path == "/v1/messages"
+        assert self.headers.get("anthropic-version") == "2023-06-01"
+        assert self.headers.get("x-api-key")
+        if len(type(self).bodies) == 1:
+            partial = json.dumps({"path": "anthropic_out.txt", "content": "anthropic ok"})
+            payloads = [
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_e2e",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "usage": {"input_tokens": 12, "output_tokens": 1},
+                    },
+                },
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {
+                        "type": "tool_use",
+                        "id": "toolu_e2e",
+                        "name": "write",
+                        "input": {},
+                    },
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "input_json_delta", "partial_json": partial},
+                },
+                {"type": "content_block_stop", "index": 0},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "tool_use", "stop_sequence": None},
+                    "usage": {"output_tokens": 30},
+                },
+                {"type": "message_stop"},
+            ]
+        else:
+            payloads = [
+                {
+                    "type": "message_start",
+                    "message": {
+                        "id": "msg_e2e_2",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [],
+                        "usage": {"input_tokens": 20, "output_tokens": 1},
+                    },
+                },
+                {
+                    "type": "content_block_start",
+                    "index": 0,
+                    "content_block": {"type": "text", "text": ""},
+                },
+                {
+                    "type": "content_block_delta",
+                    "index": 0,
+                    "delta": {"type": "text_delta", "text": "anthropic final"},
+                },
+                {"type": "content_block_stop", "index": 0},
+                {
+                    "type": "message_delta",
+                    "delta": {"stop_reason": "end_turn", "stop_sequence": None},
+                    "usage": {"output_tokens": 4},
+                },
+                {"type": "message_stop"},
+            ]
+        raw = "".join(f"data: {json.dumps(p)}\n\n" for p in payloads).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def log_message(self, format: str, *args: Any) -> None:
+        return
+
+
+def test_cli_anthropic_provider_runs_tool_loop_end_to_end(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    work.mkdir()
+    _AnthropicMockHandler.bodies = []
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _AnthropicMockHandler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        address = cast("tuple[str, int]", server.server_address)
+        base_url = f"http://{address[0]}:{address[1]}"
+        result = _run(
+            [
+                "--provider",
+                "anthropic",
+                "--base-url",
+                base_url,
+                "--no-session",
+                "--yolo",
+                "--cwd",
+                str(work),
+                "write the file",
+            ],
+            env=_env(tmp_path / "home"),
+            cwd=work,
+        )
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=5)
+
+    assert result.returncode == 0, result.stderr
+    assert "anthropic final" in result.stdout
+    assert (work / "anthropic_out.txt").read_text(encoding="utf-8") == "anthropic ok"
+    assert len(_AnthropicMockHandler.bodies) == 2
+    second_messages = _AnthropicMockHandler.bodies[1]["messages"]
+    tool_blocks = [
+        block
+        for message in second_messages
+        if isinstance(message.get("content"), list)
+        for block in message["content"]
+        if block.get("type") == "tool_result"
+    ]
+    assert len(tool_blocks) == 1
+    assert tool_blocks[0]["tool_use_id"] == "toolu_e2e"

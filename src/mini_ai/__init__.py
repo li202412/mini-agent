@@ -1,7 +1,8 @@
-"""mini-ai: OpenAI-compatible model adapters built on the mini-agent kernel."""
+"""mini-ai: OpenAI-compatible and Anthropic model adapters for the mini-agent kernel."""
 
+from mini_ai.anthropic import AnthropicProvider
 from mini_ai.errors import ProviderError
 from mini_ai.fake import FakeProvider
 from mini_ai.openai_compatible import OpenAICompatibleProvider
 
-__all__ = ["FakeProvider", "OpenAICompatibleProvider", "ProviderError"]
+__all__ = ["AnthropicProvider", "FakeProvider", "OpenAICompatibleProvider", "ProviderError"]

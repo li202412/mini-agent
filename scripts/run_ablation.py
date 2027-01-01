@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from mini_agent.provider import ModelProvider
+from mini_ai.anthropic import AnthropicProvider
 from mini_ai.openai_compatible import OpenAICompatibleProvider
 from mini_ai.retry import RetryPolicy
 from mini_coding.config import ConfigError, Settings, load_settings
@@ -128,6 +129,15 @@ def build_provider_factory(settings: Settings) -> Callable[[Variant], ModelProvi
 
     def factory(variant: Variant) -> ModelProvider:
         model = variant.model or settings.model
+        if settings.provider == "anthropic":
+            return AnthropicProvider(
+                api_key=settings.api_key,
+                base_url=settings.base_url,
+                model=model,
+                max_tokens=settings.max_output_tokens,
+                timeout=settings.request_timeout,
+                retry=RetryPolicy(max_attempts=settings.retry_max_attempts),
+            )
         return OpenAICompatibleProvider(
             api_key=settings.api_key,
             base_url=settings.base_url,
@@ -155,6 +165,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--timeout", type=float, default=90.0, help="per-task timeout seconds")
     parser.add_argument("--concurrency", type=int, default=4, help="parallel task runs")
     parser.add_argument("--model", help="default model name (overrides env/config)")
+    parser.add_argument("--provider", choices=["openai", "anthropic"], help="provider protocol")
     parser.add_argument("--config", type=Path, help="path to config.toml")
     parser.add_argument("--save", type=Path, help="write summary JSON to this path")
     parser.add_argument("--json", action="store_true", help="print summary JSON instead of a table")
@@ -164,7 +175,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        settings = load_settings(model=args.model, config_path=args.config)
+        settings = load_settings(model=args.model, provider=args.provider, config_path=args.config)
         variants = parse_variants(args.variants, args.repeat)
         tasks = load_tasks(args.tasks if args.tasks is not None else default_tasks_dir())
     except (ConfigError, ValueError) as exc:
