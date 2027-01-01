@@ -22,9 +22,9 @@ RESOLVED = "resolved"
 NO_PATCH = "no_patch"
 AGENT_ERROR = "agent_error"
 TIMEOUT = "timeout"
-FAIL_TO_PASS_FAILED = "fail_to_pass_failed"
-PASS_TO_PASS_FAILED = "pass_to_pass_failed"
-FAIL_AND_PASS_FAILED = "fail_and_pass_failed"
+FAIL_TO_PASS_FAILED = "fail_to_pass_failed"  # nosec B105 - SWE-bench field name, not a secret
+PASS_TO_PASS_FAILED = "pass_to_pass_failed"  # nosec B105 - SWE-bench field name, not a secret
+FAIL_AND_PASS_FAILED = "fail_and_pass_failed"  # nosec B105 - SWE-bench field name, not a secret
 
 FailureCategory = str
 

@@ -124,4 +124,5 @@ def select_instances(
             raise ValueError(f"no instances match repos {sorted(wanted)}")
     if count > len(pool):
         raise ValueError(f"requested {count} instances but only {len(pool)} available")
-    return random.Random(seed).sample(pool, count)
+    # Deterministic sampling for reproducible subsets, not security-sensitive.
+    return random.Random(seed).sample(pool, count)  # nosec B311
