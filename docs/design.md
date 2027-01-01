@@ -346,4 +346,4 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 2. **评测扩展**：批量对比不同模型 / 提示词 / 压缩策略，并沉淀真实模型基线
 3. **MCP 扩展**：resources / prompts 能力、按 Server 的并发与重试策略
 4. **配置增强**：项目级配置、配置热重载与 `mini config` 校验命令
-5. **发布**：仓库已发布到 <https://github.com/li202412/mini-agent>；在 PyPI 配置 trusted publishing（owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`）后，打 tag 并创建 GitHub Release 即可通过 `publish.yml` 发版
+5. **发布**：仓库已发布到 <https://github.com/li202412/mini-agent>；在 PyPI 配置 trusted publishing（owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`）并设置仓库变量 `PYPI_PUBLISH_ENABLED=true` 后，打 tag 并创建 GitHub Release 即可通过 `publish.yml` 发版（未设置时只构建并上传 Release assets，PyPI 步骤跳过）
