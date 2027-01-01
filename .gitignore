@@ -20,3 +20,4 @@ requirements-audit.txt
 
 # WorkBuddy project data
 .workbuddy/
+.cache/
