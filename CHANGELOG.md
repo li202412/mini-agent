@@ -5,6 +5,18 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.1] - 2027-01-01
+
+### Added
+
+- `mini-agent` console script alias next to `mini`; package metadata now credits the maintainer (`li202412`).
+- `publish.yml` uploads the built wheel/sdist to the GitHub Release assets; the PyPI publish step is gated on the repository variable `PYPI_PUBLISH_ENABLED` and skips with a notice until PyPI trusted publishing is configured (releases no longer show a failed run).
+- Public roadmap issues #18-#27 (summary length budget, exact token estimate, Anthropic `cache_control`, thinking-block echo, SWE-bench Lite evals, session lock/export, MCP Streamable HTTP, file-tool sandbox boundary, stream resume semantics, cache pricing).
+
+### Changed
+
+- README (zh/en) documents installing from GitHub (`uv tool install git+https://github.com/li202412/mini-agent.git`) until PyPI publishing is enabled, and the release workflow documents the `PYPI_PUBLISH_ENABLED` gate.
+
 ## [0.12.0] - 2027-01-01
 
 ### Added

@@ -100,6 +100,16 @@
 
 要求 Python >= 3.12 与 [uv](https://docs.astral.sh/uv/)。
 
+### 安装
+
+```bash
+# 开发安装（克隆仓库后）
+uv sync
+
+# 命令行全局安装（PyPI 发布前：从 GitHub 安装；发布后可改用 uv tool install mini-agent）
+uv tool install git+https://github.com/li202412/mini-agent.git
+```
+
 ```bash
 uv sync
 export OPENAI_API_KEY=sk-...        # PowerShell: $env:OPENAI_API_KEY = "sk-..."
@@ -662,9 +672,9 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 
 1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件（CI 会校验两者一致）。
 2. 更新 `CHANGELOG.md`，提交变更。
-3. 在 PyPI 配置 trusted publishing：owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`。
+3. 在 PyPI 配置 trusted publishing（owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`），并在仓库 Settings → Secrets and variables → Actions → Variables 设置 `PYPI_PUBLISH_ENABLED=true`：未设置时发布 workflow 只构建并把 wheel/sdist 上传到 Release assets、跳过 PyPI 步骤（不再出现失败红叉），设置后才会真正发布。
 4. 打 tag 并推送：`git tag v0.12.0 && git push origin v0.12.0`。
-5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）三者一致，再构建并通过 PyPI trusted publishing 发布。
+5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）一致后执行 `uv build`，把 `dist/*` 上传到 Release assets，并在 `PYPI_PUBLISH_ENABLED=true` 时通过 PyPI trusted publishing 发布。
 6. 发布完成后验证 `uv tool install mini-agent` 与 `mini --version`。
 
 ## 路线图
@@ -702,7 +712,7 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 - [x] 0.10.1 已发布：压缩消息固定保留当前用户请求原文 + 继续执行指令、摘要请求改为单条转写消息（修复压缩后提前收尾/格式漂移与 DSML 摘要污染），长会话任务 5/5 通过，规格见 `docs/specs/0003-preserve-request-across-compaction.md`
 - [x] 0.11.0 已发布：压缩进度守卫（跳过仅剩摘要/回收过小的切分，把更多真实交换折进摘要）+ 上一版摘要合并精简 + 8k 窗口复测；长会话 4k 5/5、8.0 次压缩/run（tokens −55%、成本 −46%，耗时 1.9×），8k 3.2 次压缩/run（耗时 1.23×），规格见 `docs/specs/0004-compaction-progress-and-window.md`
 - [x] 0.12.0 已发布：Anthropic 原生 Messages Provider（`mini_ai/anthropic.py`、`--provider anthropic` / `MINI_PROVIDER` / `provider = "anthropic"`、工具块与 thinking 流解析、529 重试与溢出分类），DeepSeek Anthropic 兼容端点真机 17/17，规格见 `docs/specs/0005-anthropic-provider.md`
-- [ ] 若继续演进：PyPI trusted publisher 首发、Anthropic prompt caching（`cache_control`）
+- [ ] Issue 驱动演进（见 GitHub Issues #18–#27）：#18 摘要长度预算、#19 精确 token 估算、#20 Anthropic `cache_control` 缓存、#21 thinking 块回传、#22 SWE-bench Lite 真实评测、#23 会话锁/导出、#24 MCP Streamable HTTP、#25 文件工具沙箱边界、#26 流中断语义、#27 缓存定价
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构

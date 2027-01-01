@@ -100,6 +100,16 @@ Dependencies always point `mini_coding → mini_ai → mini_agent`; the kernel u
 
 Requires Python >= 3.12 and [uv](https://docs.astral.sh/uv/).
 
+### Install
+
+```bash
+# Development install (after cloning the repository)
+uv sync
+
+# Global CLI install (until PyPI publishing is enabled: install from GitHub; afterwards use uv tool install mini-agent)
+uv tool install git+https://github.com/li202412/mini-agent.git
+```
+
 ```bash
 uv sync
 export OPENAI_API_KEY=sk-...        # PowerShell: $env:OPENAI_API_KEY = "sk-..."
@@ -674,9 +684,9 @@ Repository: <https://github.com/li202412/mini-agent>. `0.11.0` (compaction progr
 
 1. Sync versions: `project.version` in `pyproject.toml` and `__version__` in `src/mini_agent/__init__.py`, then run `uv lock` (CI checks both match).
 2. Update `CHANGELOG.md` and commit.
-3. Configure PyPI trusted publishing: owner `li202412`, repo `mini-agent`, workflow `publish.yml`, environment `pypi`.
+3. Configure PyPI trusted publishing (owner `li202412`, repo `mini-agent`, workflow `publish.yml`, environment `pypi`) and set the repository variable `PYPI_PUBLISH_ENABLED=true` under Settings -> Secrets and variables -> Actions -> Variables: until then the publish workflow only builds and uploads wheel/sdist to the Release assets and skips PyPI (no failed run), setting it enables real publishing.
 4. Tag and push: `git tag v0.12.0 && git push origin v0.12.0`.
-5. Create a GitHub Release for the tag; `publish.yml` triggers only on `release: published` and verifies `pyproject.toml`, `__version__`, and the tag (without `v`) all match before building and publishing via PyPI trusted publishing.
+5. Create a GitHub Release for the tag; `publish.yml` triggers only on `release: published`, verifies `pyproject.toml`, `__version__` and the tag (without `v`) match, runs `uv build`, uploads `dist/*` to the Release assets, and publishes via PyPI trusted publishing when `PYPI_PUBLISH_ENABLED=true`.
 6. After publishing, verify with `uv tool install mini-agent` and `mini --version`.
 
 ## Roadmap
@@ -714,7 +724,7 @@ Repository: <https://github.com/li202412/mini-agent>. `0.11.0` (compaction progr
 - [x] 0.10.1 released: compaction pins the current user request verbatim plus a continuation notice, transcript-based summary request (fixes early stop/format drift and DSML summary pollution), long-session task passing 5/5, spec in `docs/specs/0003-preserve-request-across-compaction.md`
 - [x] 0.11.0 released: compaction progress guard (skip summary-only or too-small splits, fold more real exchanges into the summary), previous-summary merge/concise prompt and 8k window re-test; long-session 4k 5/5, 8.0 compactions/run (tokens −55%, cost −46%, time 1.9×), 8k 3.2 compactions/run (time 1.23×), spec in `docs/specs/0004-compaction-progress-and-window.md`
 - [x] 0.12.0 released: native Anthropic Messages provider (`mini_ai/anthropic.py`, `--provider anthropic` / `MINI_PROVIDER` / `provider = "anthropic"`, tool-use/thinking stream parsing, 529 retry and overflow classification), verified 17/17 on DeepSeek's Anthropic-compatible endpoint; spec in `docs/specs/0005-anthropic-provider.md`
-- [ ] Next: first PyPI release via trusted publisher, Anthropic prompt caching (`cache_control`)
+- [ ] Issue-driven evolution (see GitHub Issues #18-#27): #18 summary length budget, #19 exact token estimate, #20 Anthropic `cache_control` caching, #21 thinking block echo, #22 SWE-bench Lite evals, #23 session lock/export, #24 MCP Streamable HTTP, #25 file-tool sandbox boundary, #26 stream resume semantics, #27 cache pricing
 - [ ] Optional next steps: Anthropic `cache_control` prompt caching, real tokenizer, stricter summary-length budget
 - [ ] TUI / JSONL RPC / plugin system (explicit non-goals, revisit on demand)
 
