@@ -33,6 +33,7 @@ from mini_coding.context_window import (
     compact_history,
     estimate_history_tokens,
     needs_compaction,
+    plan_compaction,
 )
 from mini_coding.mcp import McpClient, close_mcp_clients, connect_mcp_tools
 from mini_coding.policy import AuditLog
@@ -259,12 +260,15 @@ class CodingSession:
         retry on the same history instead of surfacing the error immediately.
         """
         compaction_usage: Usage | None = None
-        if needs_compaction(
-            self.harness.messages,
-            settings=self.settings,
-            system_prompt=self.harness.config.system_prompt,
-            tools=self.tools.schemas(),
-            anchor=self._anchor,
+        if (
+            needs_compaction(
+                self.harness.messages,
+                settings=self.settings,
+                system_prompt=self.harness.config.system_prompt,
+                tools=self.tools.schemas(),
+                anchor=self._anchor,
+            )
+            and self._can_compact()
         ):
             yield CompactionStarted(tokens_before=estimate_history_tokens(self.harness.messages))
             try:
@@ -329,6 +333,13 @@ class CodingSession:
                 return
 
             allow_overflow_retry = False
+            if not self._can_compact():
+                yield AgentError(
+                    "context overflow: history could not be compacted further",
+                    kind="context_overflow",
+                )
+                yield AgentFinished("error")
+                return
             yield CompactionStarted(tokens_before=estimate_history_tokens(self.harness.messages))
             try:
                 recovered = await compact_history(
@@ -343,7 +354,7 @@ class CodingSession:
                 )
                 yield AgentFinished("error")
                 return
-            if recovered is None:
+            if recovered is None:  # pragma: no cover - guarded by _can_compact
                 yield AgentError(
                     "context overflow: history could not be compacted further",
                     kind="context_overflow",
@@ -398,6 +409,10 @@ class CodingSession:
         if callable(close_provider):
             await close_provider()
 
+    def _can_compact(self) -> bool:
+        """Whether a compaction pass would actually reclaim context."""
+        return plan_compaction(self.harness.messages, self.settings.keep_tokens) is not None
+
     async def _before_turn(self, turn: int) -> AsyncIterator[AgentEvent]:
         """Compact between tool turns when the anchored context nears its limit.
 
@@ -408,12 +423,15 @@ class CodingSession:
         if turn <= 1:
             return
         messages = self.harness.messages
-        if not needs_compaction(
-            messages,
-            settings=self.settings,
-            system_prompt=self.harness.config.system_prompt,
-            tools=self.tools.schemas(),
-            anchor=self._anchor,
+        if (
+            not needs_compaction(
+                messages,
+                settings=self.settings,
+                system_prompt=self.harness.config.system_prompt,
+                tools=self.tools.schemas(),
+                anchor=self._anchor,
+            )
+            or not self._can_compact()
         ):
             return
         yield CompactionStarted(tokens_before=estimate_history_tokens(messages))

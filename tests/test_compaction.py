@@ -26,7 +26,9 @@ from mini_agent.session.memory import (
     CONTINUATION_NOTICE,
     PRESERVED_REQUEST_HEADER,
     SUMMARY_HEADER,
+    is_summary_message,
     preserved_request_from,
+    summary_body,
     summary_message,
 )
 from mini_agent.tools import ToolRegistry
@@ -42,6 +44,7 @@ from mini_coding.context_window import (
     estimate_history_tokens,
     estimate_tokens,
     needs_compaction,
+    plan_compaction,
     render_transcript,
     safe_split_index,
     summarize_messages,
@@ -733,3 +736,174 @@ def test_summary_message_ends_with_continuation_notice() -> None:
     message = summary_message("points", "request")
     assert message.content.endswith(f"\n\n{CONTINUATION_NOTICE}")
     assert preserved_request_from(message) == "request"
+
+
+def test_summary_message_helpers_identify_summary_and_extract_body() -> None:
+    plain = summary_message("points")
+    pinned = summary_message("points", "exact request")
+    assert is_summary_message(plain)
+    assert is_summary_message(pinned)
+    assert not is_summary_message(UserMessage(content="plain"))
+    assert not is_summary_message(AssistantMessage(content="x"))
+    assert summary_body(plain) == "points"
+    assert summary_body(pinned) == "points"
+    assert summary_body(UserMessage(content="plain")) is None
+    # Legacy summary shape without the continuation notice or pinned request.
+    legacy = UserMessage(content=f"{SUMMARY_HEADER}old points")
+    assert summary_body(legacy) == "old points"
+
+
+def test_plan_compaction_advances_past_summary_only_prefix() -> None:
+    messages: list[Message] = [
+        summary_message("old summary", "exact request"),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="read", arguments={"path": "part_2.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c1", name="read", content="y" * 800),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c2", name="write", arguments={"path": "out_2.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c2", name="write", content="Wrote out_2.txt"),
+    ]
+
+    # 100-token keep budget greedily keeps both exchanges and leaves only the
+    # previous summary in the prefix; compaction must advance to keep only the
+    # newest exchange so the older real exchange is folded into the summary.
+    assert plan_compaction(messages, keep_tokens=100) == 3
+
+
+async def test_compaction_never_rewrites_a_summary_only_prefix(tmp_path: Path) -> None:
+    history: list[Message] = [
+        summary_message("old summary", "exact request"),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="read", arguments={"path": "part_2.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c1", name="read", content="y" * 800),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c2", name="write", arguments={"path": "out_2.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c2", name="write", content="Wrote out_2.txt"),
+    ]
+    provider = FakeProvider(script=[[TextDelta("updated summary"), ProviderDone()]])
+
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=100),
+        cancel=CancelToken(),
+    )
+
+    assert result is not None
+    assert result.removed == 3
+    assert result.kept_count == 2
+    assert result.preserved_request == "exact request"
+    assert [type(message).__name__ for message in result.messages] == [
+        "UserMessage",
+        "AssistantMessage",
+        "ToolResultMessage",
+    ]
+    assert result.messages[1] == history[3]
+    assert result.messages[2] == history[4]
+    summary_prompt = provider.requests[0].messages[0]
+    assert isinstance(summary_prompt, UserMessage)
+    assert "## Previous summary\nold summary" in summary_prompt.content
+    assert "y" * 800 in summary_prompt.content
+    assert "exact request" not in summary_prompt.content
+
+
+async def test_compact_history_returns_none_when_only_a_summary_and_one_exchange_exist(
+    tmp_path: Path,
+) -> None:
+    history: list[Message] = [
+        summary_message("old summary", "exact request"),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="read", arguments={"path": "part_2.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c1", name="read", content="y" * 800),
+    ]
+    provider = FakeProvider()
+
+    result = await compact_history(
+        history,
+        provider=provider,
+        settings=_settings(tmp_path, compact_keep_tokens=20),
+        cancel=CancelToken(),
+    )
+
+    assert result is None
+    assert not provider.requests
+
+
+async def test_prompt_skips_compaction_that_cannot_make_progress(tmp_path: Path) -> None:
+    provider = FakeProvider(script=[[TextDelta("done"), ProviderDone()]])
+    storage = _storage_with(
+        tmp_path,
+        [
+            summary_message("old summary", "exact request"),
+            AssistantMessage(
+                content="",
+                tool_calls=[ToolCall(id="c1", name="read", arguments={"path": "part_2.txt"})],
+            ),
+            ToolResultMessage(tool_call_id="c1", name="read", content="y" * 800),
+        ],
+    )
+    settings = _settings(
+        tmp_path,
+        context_limit=200,
+        compact_keep_tokens=100,
+        approval_mode="auto",
+        audit_log=False,
+    )
+    session = await CodingSession.create(settings, provider, storage=storage)
+
+    events = [event async for event in session.prompt("hi")]
+
+    assert not any(isinstance(event, CompactionStarted) for event in events)
+    assert provider.requests and provider.requests[0].system_prompt != SUMMARY_SYSTEM_PROMPT
+    assert isinstance(events[-1], AgentFinished)
+    assert events[-1].stop_reason == "completed"
+
+
+def test_render_transcript_uses_previous_summary_section_without_pinned_request() -> None:
+    messages: list[Message] = [
+        summary_message("progress so far", "verbatim request"),
+        AssistantMessage(content="new work"),
+    ]
+
+    transcript = render_transcript(messages)
+
+    assert "## Previous summary\nprogress so far" in transcript
+    assert "verbatim request" not in transcript
+    assert CONTINUATION_NOTICE not in transcript
+    assert "## Assistant\nnew work" in transcript
+
+
+def test_plan_compaction_advances_until_meaningful_content_is_folded_in() -> None:
+    messages: list[Message] = [
+        summary_message("old summary", "exact request"),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c1", name="write", arguments={"path": "out_2.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c1", name="write", content="Wrote out_2.txt"),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c2", name="read", arguments={"path": "part_3.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c2", name="read", content="y" * 4000),
+        AssistantMessage(
+            content="",
+            tool_calls=[ToolCall(id="c3", name="write", arguments={"path": "out_3.txt"})],
+        ),
+        ToolResultMessage(tool_call_id="c3", name="write", content="Wrote out_3.txt"),
+    ]
+
+    # The greedy split leaves only the tiny write exchange in the prefix (far
+    # less than the 100-token minimum reclaim for an 800-token keep budget), so
+    # the split advances to fold the read exchange in and keep only the final write.
+    assert plan_compaction(messages, keep_tokens=800) == 5

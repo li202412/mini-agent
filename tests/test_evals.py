@@ -1154,6 +1154,7 @@ async def test_task_session_settings_drive_compaction_and_options_override() -> 
             super().__init__(
                 script=[
                     [_tool_call("c1", "read", {"path": "big.txt"}), ProviderDone()],
+                    [_tool_call("c2", "read", {"path": "big.txt"}), ProviderDone()],
                     [TextDelta("done"), ProviderDone()],
                 ]
             )
