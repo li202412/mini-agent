@@ -125,4 +125,5 @@ def select_instances(
     if count > len(pool):
         raise ValueError(f"requested {count} instances but only {len(pool)} available")
     # Deterministic sampling for reproducible subsets, not security-sensitive.
-    return random.Random(seed).sample(pool, count)  # nosec B311
+    # Deterministic sampling for reproducible subsets, not security-sensitive.
+    return random.Random(seed).sample(pool, count)  # nosec B311  # nosec B311
