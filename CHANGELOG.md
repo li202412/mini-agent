@@ -5,6 +5,20 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2027-01-01
+
+### Added
+
+- Native Anthropic Messages provider `AnthropicProvider` and `parse_anthropic_stream` in `mini_ai/anthropic.py` (no `anthropic` SDK dependency, `httpx` only): `tool_use`/`tool_result` content blocks, adjacent-role merging for strict alternation, `input_schema` tool conversion, streaming `text_delta`/`thinking_delta`/`input_json_delta` (`partial_json` accumulation, start `input` fallback, `signature_delta` ignored), `stop_reason` mapping (`max_tokens` → `length`, `tool_use` → `tool_calls`), and usage including `cache_read_input_tokens`/`cache_creation_input_tokens` in `input_tokens` so anchored context accounting is not under-counted. `cache_key` is accepted for protocol compatibility and ignored on Anthropic.
+- Retries and error classification: retryable HTTP `529` and `overloaded_error`/`api_error`/`rate_limit_error` stream errors (only before any output is emitted), `Retry-After` support, shared HTTP client reuse/`aclose()`, secret redaction and `context_overflow` detection on `prompt is too long` errors (works with compact-and-retry overflow recovery).
+- Provider selection settings: `Settings.provider` (`openai` default, `anthropic` native) and `max_output_tokens` (default `8192`); `config.toml` keys `provider` and `max_output_tokens`; env `MINI_PROVIDER`, `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `MINI_MAX_OUTPUT_TOKENS`; CLI `--provider {openai,anthropic}` on both `mini` and `mini eval` (plus `mini eval --model` / `--base-url`); `scripts/run_ablation.py --provider` and protocol-aware `build_provider_factory`. Anthropic defaults: base URL `https://api.anthropic.com` (root or `/anthropic` appends `/v1/messages`, `/v1` appends `/messages`), model `claude-sonnet-4-5`; reference prices and 200k context catalog entries for Claude models added to `mini_ai/pricing.py`.
+- `mini doctor` reports `provider` and uses protocol-specific default base URL and API-key hints.
+- Spec `docs/specs/0005-anthropic-provider.md`, `tests/test_anthropic.py` and an Anthropic subprocess E2E test in `tests/test_e2e.py` (550 tests total, 94.46% coverage; `mini_ai/anthropic.py` at 99.4% coverage).
+
+### Changed
+
+- Verified live through DeepSeek's Anthropic-compatible endpoint (`https://api.deepseek.com/anthropic`, model `deepseek-chat`): 17-task eval **17/17** (`docs/eval-anthropic-deepseek-chat.json`), 228,125 tokens, 101.89s, $0.0733 (long-session 24 turns, 12 compactions), vs OpenAI protocol **17/17** at 209,672 tokens, 94.19s, $0.0666 (19 turns, 8 compactions) — a single run, per-task variance in both directions. Official `api.anthropic.com` was not hit because no `ANTHROPIC_API_KEY` was configured locally; official Claude event shapes are covered by offline MockTransport tests.
+
 ## [0.11.0] - 2027-01-01
 
 ### Added

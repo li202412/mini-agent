@@ -19,6 +19,7 @@ from mini_coding.sandbox import SANDBOX_MODES
 
 CONFIG_FILENAME = "config.toml"
 DEFAULT_MCP_TIMEOUT_SECONDS = 30.0
+PROVIDER_KINDS = ("openai", "anthropic")
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +28,9 @@ _KNOWN_KEYS = frozenset(
         "api_key",
         "base_url",
         "model",
+        "provider",
         "request_timeout",
+        "max_output_tokens",
         "max_turns",
         "context_limit",
         "compact_threshold",
@@ -70,7 +73,9 @@ class FileConfig:
     api_key: str | None = None
     base_url: str | None = None
     model: str | None = None
+    provider: str | None = None
     request_timeout: float | None = None
+    max_output_tokens: int | None = None
     max_turns: int | None = None
     context_limit: int | None = None
     compact_threshold: float | None = None
@@ -110,7 +115,9 @@ def load_config_file(path: Path | None = None) -> FileConfig:
         api_key=_optional_str(data, "api_key"),
         base_url=_optional_str(data, "base_url"),
         model=_optional_str(data, "model"),
+        provider=_optional_provider(data),
         request_timeout=_optional_positive_number(data, "request_timeout"),
+        max_output_tokens=_optional_int(data, "max_output_tokens", minimum=1),
         max_turns=_optional_int(data, "max_turns", minimum=1),
         context_limit=_optional_int(data, "context_limit", minimum=1),
         compact_threshold=_optional_threshold(data, "compact_threshold"),
@@ -188,6 +195,15 @@ def _optional_threshold(data: dict[str, Any], key: str) -> float | None:
     if not 0 < value <= 1:
         raise ConfigError(f"{key} must be in (0, 1]")
     return float(value)
+
+
+def _optional_provider(data: dict[str, Any]) -> str | None:
+    value = data.get("provider")
+    if value is None:
+        return None
+    if not isinstance(value, str) or value not in PROVIDER_KINDS:
+        raise ConfigError("provider must be one of: openai, anthropic")
+    return value
 
 
 def _optional_approval(data: dict[str, Any]) -> str | None:

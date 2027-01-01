@@ -8,17 +8,25 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import cast
 
+from mini_ai.anthropic import (
+    DEFAULT_ANTHROPIC_BASE_URL,
+    DEFAULT_ANTHROPIC_MODEL,
+    DEFAULT_MAX_TOKENS,
+)
 from mini_ai.env import env_api_key, env_base_url, env_model
 from mini_ai.pricing import ModelPrice, model_context_limit
 from mini_coding.approvals import APPROVAL_MODES, ApprovalMode
-from mini_coding.config_file import ConfigError, load_config_file
+from mini_coding.config_file import PROVIDER_KINDS, ConfigError, load_config_file
 from mini_coding.policy import CommandPolicy
 from mini_coding.sandbox import DEFAULT_SANDBOX, DEFAULT_SANDBOX_IMAGE, SANDBOX_MODES
 
 __all__ = [
+    "DEFAULT_ANTHROPIC_BASE_URL",
+    "DEFAULT_ANTHROPIC_MODEL",
     "DEFAULT_BASE_URL",
     "DEFAULT_COMPACT_THRESHOLD",
     "DEFAULT_CONTEXT_LIMIT",
+    "DEFAULT_MAX_OUTPUT_TOKENS",
     "DEFAULT_MAX_TURNS",
     "DEFAULT_MODEL",
     "DEFAULT_REQUEST_TIMEOUT",
@@ -27,6 +35,7 @@ __all__ = [
     "DEFAULT_SANDBOX_IMAGE",
     "DEFAULT_SYSTEM_PROMPT",
     "MIN_KEEP_TOKENS",
+    "PROVIDER_KINDS",
     "ConfigError",
     "Settings",
     "load_settings",
@@ -39,6 +48,7 @@ DEFAULT_CONTEXT_LIMIT = 128_000
 DEFAULT_COMPACT_THRESHOLD = 0.8
 DEFAULT_RETRY_MAX_ATTEMPTS = 3
 DEFAULT_REQUEST_TIMEOUT = 120.0
+DEFAULT_MAX_OUTPUT_TOKENS = DEFAULT_MAX_TOKENS
 MIN_KEEP_TOKENS = 64
 DEFAULT_SYSTEM_PROMPT = """\
 You are mini, a concise coding assistant working inside the user's project directory.
@@ -53,6 +63,7 @@ class Settings:
     api_key: str = ""
     base_url: str = DEFAULT_BASE_URL
     model: str = DEFAULT_MODEL
+    provider: str = "openai"
     workspace: Path = field(default_factory=Path.cwd)
     max_turns: int = DEFAULT_MAX_TURNS
     system_prompt: str = DEFAULT_SYSTEM_PROMPT
@@ -62,6 +73,7 @@ class Settings:
     compaction_enabled: bool = True
     retry_max_attempts: int = DEFAULT_RETRY_MAX_ATTEMPTS
     request_timeout: float = DEFAULT_REQUEST_TIMEOUT
+    max_output_tokens: int = DEFAULT_MAX_OUTPUT_TOKENS
     agents_md_enabled: bool = True
     approval_mode: ApprovalMode = "ask"
     parallel_tool_calls: bool = True
@@ -85,6 +97,10 @@ class Settings:
             raise ConfigError("retry_max_attempts must be at least 1")
         if self.request_timeout <= 0:
             raise ConfigError("request_timeout must be a positive number")
+        if self.provider not in PROVIDER_KINDS:
+            raise ConfigError(f"invalid provider: {self.provider!r} (expected openai or anthropic)")
+        if self.max_output_tokens < 1:
+            raise ConfigError("max_output_tokens must be at least 1")
         if self.sandbox not in SANDBOX_MODES:
             raise ConfigError(f"invalid sandbox: {self.sandbox!r} (expected local or docker)")
         if not self.sandbox_image.strip():
@@ -96,7 +112,7 @@ class Settings:
         if self.api_key and any(not 33 <= ord(char) <= 126 for char in self.api_key):
             raise ConfigError(
                 "invalid API key: contains whitespace or non-ASCII characters; "
-                "check MINI_API_KEY / OPENAI_API_KEY"
+                "check MINI_API_KEY / OPENAI_API_KEY / ANTHROPIC_API_KEY"
             )
         object.__setattr__(self, "workspace", Path(self.workspace).expanduser().resolve())
         object.__setattr__(self, "base_url", self.base_url.rstrip("/"))
@@ -119,6 +135,8 @@ def load_settings(
     api_key: str | None = None,
     base_url: str | None = None,
     model: str | None = None,
+    provider: str | None = None,
+    max_output_tokens: int | None = None,
     workspace: Path | None = None,
     max_turns: int | None = None,
     context_limit: int | None = None,
@@ -135,11 +153,45 @@ def load_settings(
     """Build settings from explicit values, env vars, then config.toml."""
     environment = os.environ if env is None else env
     file_config = load_config_file(config_path)
-    resolved_key = api_key or env_api_key(environment) or file_config.api_key or ""
+    raw_provider = provider or environment.get("MINI_PROVIDER") or file_config.provider or "openai"
+    resolved_provider = raw_provider.strip().lower()
+    if resolved_provider not in PROVIDER_KINDS:
+        raise ConfigError(f"invalid provider: {raw_provider!r} (expected openai or anthropic)")
+    is_anthropic = resolved_provider == "anthropic"
+    if is_anthropic:
+        resolved_key = (
+            api_key
+            or (environment.get("MINI_API_KEY") or "").strip()
+            or (environment.get("ANTHROPIC_API_KEY") or "").strip()
+            or file_config.api_key
+            or (environment.get("OPENAI_API_KEY") or "").strip()
+        )
+    else:
+        resolved_key = api_key or env_api_key(environment) or file_config.api_key or ""
+    anthropic_base_env = environment.get("ANTHROPIC_BASE_URL") if is_anthropic else None
     resolved_base = (
-        base_url or env_base_url(environment) or file_config.base_url or DEFAULT_BASE_URL
+        base_url
+        or env_base_url(environment)
+        or (anthropic_base_env if anthropic_base_env else None)
+        or file_config.base_url
+        or (DEFAULT_ANTHROPIC_BASE_URL if is_anthropic else DEFAULT_BASE_URL)
     )
-    resolved_model = model or env_model(environment) or file_config.model or DEFAULT_MODEL
+    resolved_model = (
+        model
+        or env_model(environment)
+        or file_config.model
+        or (DEFAULT_ANTHROPIC_MODEL if is_anthropic else DEFAULT_MODEL)
+    )
+    resolved_max_output = max_output_tokens
+    if resolved_max_output is None:
+        raw_max_output = environment.get("MINI_MAX_OUTPUT_TOKENS")
+        if raw_max_output:
+            try:
+                resolved_max_output = int(raw_max_output)
+            except ValueError as exc:
+                raise ConfigError(f"invalid MINI_MAX_OUTPUT_TOKENS: {raw_max_output!r}") from exc
+        elif file_config.max_output_tokens is not None:
+            resolved_max_output = file_config.max_output_tokens
     resolved_limit = context_limit
     if resolved_limit is None:
         raw_limit = environment.get("MINI_CONTEXT_LIMIT")
@@ -194,6 +246,10 @@ def load_settings(
         api_key=resolved_key,
         base_url=resolved_base,
         model=resolved_model,
+        provider=resolved_provider,
+        max_output_tokens=(
+            resolved_max_output if resolved_max_output is not None else DEFAULT_MAX_OUTPUT_TOKENS
+        ),
         workspace=(workspace or Path.cwd()),
         max_turns=resolved_max_turns if resolved_max_turns is not None else DEFAULT_MAX_TURNS,
         context_limit=(

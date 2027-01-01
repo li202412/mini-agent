@@ -9,11 +9,11 @@
 [![coverage](https://img.shields.io/badge/coverage-94.1%25-brightgreen.svg)](#开发)
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-**不依赖任何 Agent 框架，从零写一个能实际干活的终端 Coding Agent。** 流式调用 OpenAI 兼容模型，在「模型 ↔ 工具」循环里读写文件、执行命令；会话是可分支的 append-only JSONL 树；审批、命令策略、路径边界与审计日志分层防护；内置评测集既能跑真实模型，也能离线验证「任务种子必失败、参考解必通过」；`bash` 可选跑在禁用网络的一次性 Docker 容器里，上下文用量以 Provider 上报的 usage 锚定并在溢出时自动压缩重试。
+**不依赖任何 Agent 框架，从零写一个能实际干活的终端 Coding Agent。** 流式调用 OpenAI 兼容或 Anthropic 原生 Messages 模型，在「模型 ↔ 工具」循环里读写文件、执行命令；会话是可分支的 append-only JSONL 树；审批、命令策略、路径边界与审计日志分层防护；内置评测集既能跑真实模型，也能离线验证「任务种子必失败、参考解必通过」；`bash` 可选跑在禁用网络的一次性 Docker 容器里，上下文用量以 Provider 上报的 usage 锚定并在溢出时自动压缩重试。
 
 | 可核对的数字 | 证据 |
 | --- | --- |
-| **513 个测试通过、覆盖率 94.1%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
+| **550 个测试通过、覆盖率 94.5%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
 | **3 个 OS 上同时跑 Python 3.12 与 3.13**（`test` + `test-py313` 两个 job）全绿 | `.github/workflows/ci.yml` |
 | **17 个真实模型评测任务 + 消融**：长会话压缩修复后 5/5 通过；压缩进度守卫把 4k 窗口降到 8.0 次压缩/run（tokens −55%、每 run 成本 −46%，耗时 1.9×），8k 窗口仅 3.2 次压缩/run（耗时 1.23×）；收尾机制在 3 轮预算压力下 6/16 vs 4/16；并行工具 4.29s vs 串行 7.89s | [`docs/ablation-long-session-deepseek.json`](docs/ablation-long-session-deepseek.json) |
 | **三层包单向依赖**：`mini_coding → mini_ai → mini_agent`，内核零第三方依赖，AST 测试守护 | `tests/test_architecture.py` |
@@ -28,7 +28,7 @@
 | 包 | 职责 | 依赖 |
 | --- | --- | --- |
 | `mini_agent` | 纯内核：消息、事件、Provider 协议、工具协议、Agent 循环、Harness、会话树 | 仅标准库 |
-| `mini_ai` | 模型接入：OpenAI 兼容流式客户端、错误分类、重试退避、确定性 FakeProvider | `mini_agent` + `httpx` |
+| `mini_ai` | 模型接入：OpenAI 兼容与 Anthropic Messages 流式客户端、错误分类、重试退避、确定性 FakeProvider | `mini_agent` + `httpx` |
 | `mini_coding` | 编码应用层：CodingSession 装配、内置工具、审批、压缩、系统提示词、Skills、信任、子 Agent、MCP、CLI、评测 | 上述两者 + `rich` |
 
 > 设计思想参考了 Pi / Tau 一类 Agent 框架（循环内核、流式事件、工具协议、会话树、分层依赖），代码为独立实现，未复制上游源码。
@@ -53,7 +53,7 @@
 - **健壮性与安全边界**：`bash` 支持本地 shell 与 Docker 沙箱两种执行后端；`write` / `edit` / 历史 / eval 保存 / 会话 header 全部原子写；错误信息与审计日志统一脱敏（`mini_ai.redact`，不全局改写模型输出与工具正文）；`read` / `write` / `edit` / `glob` / `grep` 一律拒绝解析后落到工作区外的路径（含 symlink 逃逸）；`read` 流式检测全文件 NUL；MCP 工具输出上限 20000 字符（保留头尾）；REPL 历史额外限制 256KB；POSIX 下 `config.toml` 权限过宽时打印 `chmod 600` 警告；端点拒绝 `stream_options` 时自动降级重试一次
 - **可选 Docker 沙箱执行**：`sandbox = "docker"`（或 `--sandbox docker` / `MINI_SANDBOX=docker`）时 `bash` 在一次性容器中运行：`--rm --network none --memory 512m --cpus 1 --pids-limit 256 --security-opt no-new-privileges`，仅工作区挂载到 `/workspace`；超时/取消执行 `docker kill`；默认 `local` 本地 shell；子 Agent 继承设置；`mini doctor` 检查 docker 可用性；明确声明「降低爆炸半径，不是完整安全边界」
 - **上下文核算与溢出自愈**：以最近一次成功响应的 `usage.input_tokens` 为锚点，只对之后的消息做字符估算（无有效锚点时回退全量估算）；锚点在模型切换 / 压缩 / 会话切换后失效；Provider 返回 context overflow（HTTP 400/413 + 长度标记）时强制压缩一次并用 `AgentHarness.continue_loop()` 重试同一段历史，不重复插入用户消息
-- **成本、耗时与缓存亲和**：每个响应记录 `ResponseTiming(time_to_first_output_ms, total_duration_ms)` 并随会话 JSONL 持久化；终端显示 `ttft=/speed=/cost=`；`mini eval` 表格 / JSON 带 `cost_usd`；`[pricing."<model>"]` 可覆盖单价，`context_limit` 未配置时取模型目录值；OpenAI 兼容请求携带 `prompt_cache_key`（绑定持久会话 id，压缩摘要与子 Agent 不带）
+- **成本、耗时与缓存亲和**：每个响应记录 `ResponseTiming(time_to_first_output_ms, total_duration_ms)` 并随会话 JSONL 持久化；终端显示 `ttft=/speed=/cost=`；`mini eval` 表格 / JSON 带 `cost_usd`；`[pricing."<model>"]` 可覆盖单价，`context_limit` 未配置时取模型目录值；OpenAI 兼容请求携带 `prompt_cache_key`（绑定持久会话 id，压缩摘要与子 Agent 不带；Anthropic 协议无此字段，参数忽略）
 - **CLI 体验**：主命令与 `mini eval` 支持 `--config PATH`；`mini doctor [--config] [--cwd] [--json]` 一键检查 Python、配置、API Key、工作区、信任、状态目录与 MCP 配置
 - **上下文压缩**：token 估算触发阈值，旧消息渲染为单条转写消息送摘要（不重放 tool_calls，避免模型继续对话/输出工具标记），摘要消息固定携带当前用户请求原文与继续执行指令；`compaction` 条目记录 `preserved_request`，切分点不拆开 tool_call 与结果，最新消息超预算时仍总结更早消息；压缩只做有进展的压缩（`plan_compaction` 跳过仅剩摘要或回收过小的前缀，转为把更多真实交换折进摘要），上一版摘要单独渲染为 `## Previous summary` 并要求合并精简；长会话任务压缩后 5/5 通过
 - **系统提示词确定性拼装**：base → 工作区/平台 → 工具约定 → AGENTS.md → Skills 索引
@@ -88,8 +88,8 @@
               ▼                                           ▼
       ┌───────────────┐                          ┌────────────────┐
       │    mini_ai    │                          │   mini_agent   │
-      │ OpenAI 兼容   │ ───────────────────────▶ │ 循环 / Harness │
-      │ 重试 / 错误   │                          │ 事件 / 工具协议│
+      │ API adapters  │ ───────────────────────▶ │ 循环 / Harness │
+      │ retry/errors  │                          │ 事件 / 工具协议│
       │ FakeProvider  │                          │ 会话树存储     │
       └───────────────┘                          └────────────────┘
 ```
@@ -133,13 +133,29 @@ export MINI_MODEL=qwen2.5-coder:7b
 uv run mini "帮我写一个快排"
 ```
 
+Anthropic 原生 Messages 协议（官方 Claude 端点或 DeepSeek 的 Anthropic 兼容端点）：
+
+```bash
+# 官方 Anthropic
+export MINI_PROVIDER=anthropic
+export ANTHROPIC_API_KEY=sk-ant-...
+export MINI_MODEL=claude-sonnet-4-5     # 默认即 claude-sonnet-4-5
+uv run mini "帮我写一个快排"
+
+# 或用 DeepSeek 的 Anthropic 兼容端点（真机已验证 17/17）
+uv run mini --provider anthropic --base-url https://api.deepseek.com/anthropic --model deepseek-chat "总结 README.md"
+```
+
 ### 环境变量
 
 | 变量 | 说明 | 默认值 |
 | --- | --- | --- |
 | `OPENAI_API_KEY` / `MINI_API_KEY` | API Key（`MINI_API_KEY` 优先） | 无 |
-| `MINI_BASE_URL` | OpenAI 兼容接口地址 | `https://api.openai.com/v1` |
-| `MINI_MODEL` | 模型名 | `gpt-4o-mini` |
+| `ANTHROPIC_API_KEY` | Anthropic 协议 API Key（`MINI_API_KEY` 之后、`OPENAI_API_KEY` 之前读取） | 无 |
+| `MINI_PROVIDER` | 协议：`openai` 或 `anthropic`（`--provider` 优先） | `openai` |
+| `MINI_BASE_URL` / `ANTHROPIC_BASE_URL` | 接口地址（`MINI_BASE_URL` 优先；`ANTHROPIC_BASE_URL` 仅在 anthropic 协议下兜底） | `openai` 为 `https://api.openai.com/v1`，`anthropic` 为 `https://api.anthropic.com` |
+| `MINI_MODEL` | 模型名 | `openai` 为 `gpt-4o-mini`，`anthropic` 为 `claude-sonnet-4-5` |
+| `MINI_MAX_OUTPUT_TOKENS` | Anthropic 请求 `max_tokens`（对应 `max_output_tokens`） | `8192` |
 | `MINI_CONTEXT_LIMIT` | 上下文 token 预算（超过 80% 自动压缩） | `128000` |
 | `MINI_APPROVAL` | 审批模式：`ask` / `auto` / `readonly` | `ask` |
 | `MINI_PARALLEL_TOOLS` | 并行工具调用开关：`0/false/off/no` 关闭，`1/true/on/yes` 开启 | 开启 |
@@ -156,6 +172,8 @@ uv run mini "帮我写一个快排"
 api_key = "sk-..."
 base_url = "https://api.deepseek.com/v1"
 model = "deepseek-chat"
+provider = "openai"         # openai / anthropic（原生 Anthropic Messages）
+max_output_tokens = 8192    # Anthropic 请求的 max_tokens
 approval = "ask"            # ask / auto / readonly
 max_turns = 12
 context_limit = 128000
@@ -191,7 +209,7 @@ timeout_seconds = 30
 - 优先级：**CLI 参数 > 环境变量 > `config.toml` > 内置默认**
 - 默认读取 `$MINI_HOME/config.toml`，可用 `--config PATH`（主命令与 `mini eval` 均支持）指定其他路径
 - `--no-compact`、`--no-agents-md`、`--no-parallel-tools` 仅在显式指定时覆盖配置文件
-- 未知 key、类型错误、非法 `approval`、`[policy]` 中的非法正则、`mcp_servers.<name>` 缺少 `command` 或 `timeout_seconds` 非正数都会报 `ConfigError`，CLI 以退出码 2 退出
+- 未知 key、类型错误、非法 `approval` 或 `provider`、`[policy]` 中的非法正则、`mcp_servers.<name>` 缺少 `command` 或 `timeout_seconds` 非正数都会报 `ConfigError`，CLI 以退出码 2 退出
 - POSIX 下若配置文件对同组/其他用户可读（`mode & 0o077`），启动时打印 warning 提示 `chmod 600`（不阻断启动）
 - `api_key` 写在本地文件便于开发，请自行保护文件权限；CI 或共享环境建议改用环境变量
 
@@ -200,7 +218,8 @@ timeout_seconds = 30
 | 参数 | 说明 |
 | --- | --- |
 | `-m/--model` | 覆盖模型名 |
-| `--base-url` | 覆盖接口地址 |
+| `--provider {openai,anthropic}` | 选择协议（默认 `MINI_PROVIDER` / `config.toml` 或 `openai`） |
+| `--base-url` | 覆盖接口地址（Anthropic 支持根地址 `/anthropic` 或带 `/v1` 的地址） |
 | `--config PATH` | 指定 `config.toml` 路径（默认 `$MINI_HOME/config.toml`） |
 | `--cwd` | 工具工作目录（默认当前目录） |
 | `--session PATH` | 指定会话文件（不存在则创建） |
@@ -219,7 +238,7 @@ timeout_seconds = 30
 
 子命令：
 
-- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH] [--config PATH]`：运行评测，可保存基线与对比
+- `mini eval [--tasks DIR] [--filter TEXT] [--json] [--timeout SEC] [--save PATH] [--compare PATH] [--config PATH] [--provider {openai,anthropic}] [--model NAME] [--base-url URL]`：运行评测，可保存基线与对比
 - `mini sessions [--prune] [--keep N]`：列出已保存的会话文件；`--prune` 删除旧会话（默认在每个会话目录保留最新 20 个，`--keep` 必须与 `--prune` 一起使用；`sessions/subagents/` 同步清理）
 - `mini doctor [--config PATH] [--cwd PATH] [--json]`：环境自检，存在 `fail` 项返回 1，否则返回 0（`warn` 不算失败）
 
@@ -491,7 +510,7 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 - **0.10.1 的 16.2 次压缩/run 多数在空转**：诊断显示一次 19 次压缩里 16 次 `removed=1` —— 待压缩前缀只剩上一条摘要消息，`safe_split_index` 为保住最近工具交换把切分点留在摘要后，结果每轮都在重写摘要，tokens 出现 `1774→1793` 不降反增，摘要从 571 膨胀到 744 tokens，却继续触发压缩；另有切分只回收约 40 tokens 的小交换却付出一次完整摘要请求。
 - **三项改动**（详见 spec 0004）：① `plan_compaction` 要求前缀含真实内容且可回收 token ≥ `max(1, keep_tokens // 8)`，否则把切分点右移到下一个安全工具交换边界、把更多真实交换折进摘要，找不到边界就返回 `None`（不做无进展压缩）；② `render_transcript` 把上一版摘要渲染成 `## Previous summary`（不重复 pinned request 与继续指令），摘要提示要求合并上一版摘要、精简到 200 词内并丢弃过期细节；③ `CodingSession._can_compact()` 在首轮、mid-loop 与溢出恢复前统一判断，跳过时不再发孤立的 `CompactionStarted` / 摘要请求。
 - **收益与代价（如实记录）**：4k baseline 5/5，压缩 8.0 次/run（−51%），tokens 73445（对比 0.10.1 −26%；对比关闭压缩 −55%），每 run $0.0240（对比关闭压缩 −46%），耗时 23.8s（仍为关闭压缩的 1.9×，每次摘要仍是独立 LLM 请求）。8k `wide-context` 5/5，3.2 次压缩/run，tokens 103951（对比关闭压缩 −36%），$0.0303/run（−32%），耗时 15.6s（仅 1.23×）：窗口接近真实比例时重新拿回成本/时间优势；4k 更省 token/成本但延迟更高，8k 更快但保留更多原文。
-- **仍已知的限制**：摘要输出实测仍约 420–700 tokens（200 词目标未严格达成）；4k 小窗口下压缩仍较频繁。下一步进入 Anthropic 原生 Provider。0.10.0/0.10.1 的旧长会话数字已被本次结果取代。
+- **仍已知的限制**：摘要输出实测仍约 420–700 tokens（200 词目标未严格达成）；4k 小窗口下压缩仍较频繁。0.10.0/0.10.1 的旧长会话数字已被本次结果取代。
 
 ### 消融与稳定性实测
 
@@ -639,12 +658,12 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 
 ## 发布
 
-仓库地址：<https://github.com/li202412/mini-agent>。`0.10.0` 已随 tag `v0.10.0` / GitHub Release 发布；`0.10.1`（压缩保留当前请求原文、转写式摘要请求）随 tag `v0.10.1` 发布；`0.11.0`（压缩进度守卫、上一版摘要合并与 8k 窗口复测）已随 tag `v0.11.0` 发布，PyPI 仍待 trusted publisher 配置。后续发布手动步骤：
+仓库地址：<https://github.com/li202412/mini-agent>。`0.11.0`（压缩进度守卫、上一版摘要合并与 8k 窗口复测）已随 tag `v0.11.0` 发布；`0.12.0`（Anthropic 原生 Messages Provider）已随 tag `v0.12.0` 发布，PyPI 仍待 trusted publisher 配置。后续发布手动步骤：
 
 1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件（CI 会校验两者一致）。
 2. 更新 `CHANGELOG.md`，提交变更。
 3. 在 PyPI 配置 trusted publishing：owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`。
-4. 打 tag 并推送：`git tag v0.11.0 && git push origin v0.11.0`。
+4. 打 tag 并推送：`git tag v0.12.0 && git push origin v0.12.0`。
 5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）三者一致，再构建并通过 PyPI trusted publishing 发布。
 6. 发布完成后验证 `uv tool install mini-agent` 与 `mini --version`。
 
@@ -682,7 +701,8 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 - [x] 0.10.0 已发布：最后一轮收尾、长会话 mid-loop 压缩任务与任务级压缩设置、`compactions` 指标
 - [x] 0.10.1 已发布：压缩消息固定保留当前用户请求原文 + 继续执行指令、摘要请求改为单条转写消息（修复压缩后提前收尾/格式漂移与 DSML 摘要污染），长会话任务 5/5 通过，规格见 `docs/specs/0003-preserve-request-across-compaction.md`
 - [x] 0.11.0 已发布：压缩进度守卫（跳过仅剩摘要/回收过小的切分，把更多真实交换折进摘要）+ 上一版摘要合并精简 + 8k 窗口复测；长会话 4k 5/5、8.0 次压缩/run（tokens −55%、成本 −46%，耗时 1.9×），8k 3.2 次压缩/run（耗时 1.23×），规格见 `docs/specs/0004-compaction-progress-and-window.md`
-- [ ] 若继续演进：Anthropic 原生 Provider、PyPI 首发
+- [x] 0.12.0 已发布：Anthropic 原生 Messages Provider（`mini_ai/anthropic.py`、`--provider anthropic` / `MINI_PROVIDER` / `provider = "anthropic"`、工具块与 thinking 流解析、529 重试与溢出分类），DeepSeek Anthropic 兼容端点真机 17/17，规格见 `docs/specs/0005-anthropic-provider.md`
+- [ ] 若继续演进：PyPI trusted publisher 首发、Anthropic prompt caching（`cache_control`）
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
 ## 目录结构
@@ -710,6 +730,7 @@ mini-agent/
 │   │   ├── retry.py           # 重试策略与可取消退避
 │   │   ├── stream.py          # SSE 流解析
 │   │   ├── openai_compatible.py  # OpenAI 兼容客户端（stream_options 降级、prompt_cache_key、溢出分类）
+│   │   ├── anthropic.py       # Anthropic Messages 原生客户端（tool_use/tool_result、SSE、529/溢出分类）
 │   │   ├── pricing.py         # 模型参考单价/上下文窗口与成本计算
 │   │   └── fake.py            # FakeProvider
 │   └── mini_coding/           # 编码应用层
@@ -732,10 +753,11 @@ mini-agent/
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
 │       └── evals/             # 评测：models / loader / runner / ablation / 17 个内置任务（10 核心 + 7 行为难题）
-├── tests/                     # 513 个 pytest 用例（含真实 CLI 子进程 E2E）
+├── tests/                     # 550 个 pytest 用例（含真实 CLI 子进程 E2E）
 │   ├── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
 │   ├── test_doctor.py         # mini doctor 各状态与 --json
-│   ├── test_e2e.py            # 子进程 + 本地 mock SSE Server
+│   ├── test_e2e.py            # 子进程 + 本地 mock SSE Server（OpenAI 与 Anthropic 工具循环）
+│   ├── test_anthropic.py      # Anthropic Provider 离线 MockTransport 测试与配置装配
 │   ├── test_path_safety.py    # 路径边界回归：symlink 逃逸 / 工作区外条目过滤
 │   ├── test_eval_quality.py   # 评测集元测试：种子必失败、参考解必通过
 │   ├── test_ablation.py       # 消融编排、方差统计、渲染/JSON 与 EvalOptions
@@ -751,6 +773,7 @@ mini-agent/
 │   ├── design.md              # 设计说明与取舍（含核心决策速查）
 │   ├── demo.svg               # README 终端演示（可复现）
 │   ├── eval-baseline-deepseek-chat.json  # deepseek-chat 17 任务基线（17/17，含 cost_usd 与 compactions）
+│   ├── eval-anthropic-deepseek-chat.json # Anthropic Messages 协议 17 任务实测（17/17）
 │   ├── ablation-deepseek-chat.json       # 5 变体消融与重复性结果（16 任务，收尾前）
 │   ├── ablation-parallel-deepseek.json   # 并行 vs 串行工具专项消融
 │   ├── ablation-wrap-up-deepseek.json    # 收尾机制消融（正常预算）
@@ -759,7 +782,8 @@ mini-agent/
 │   ├── specs/0001-final-turn-wrap-up.md  # 收尾机制规格（问题→方案→验证）
 │   ├── specs/0002-long-session-mid-loop-compaction.md # 长会话压缩任务规格与结果
 │   ├── specs/0003-preserve-request-across-compaction.md # 压缩保留请求原文/转写摘要规格与复测
-│   └── specs/0004-compaction-progress-and-window.md # 压缩进度守卫与 8k 窗口复测规格
+│   ├── specs/0004-compaction-progress-and-window.md # 压缩进度守卫与 8k 窗口复测规格
+│   └── specs/0005-anthropic-provider.md # Anthropic 原生 Messages Provider 规格与协议对比
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml

@@ -19,12 +19,20 @@ from mini_agent import __version__
 from mini_agent.events import AgentEvent
 from mini_agent.provider import ModelProvider
 from mini_agent.session import JsonlSessionStorage, SessionError
+from mini_ai.anthropic import AnthropicProvider
 from mini_ai.openai_compatible import OpenAICompatibleProvider
 from mini_ai.redact import redact_secrets
 from mini_ai.retry import RetryPolicy
 from mini_coding.approvals import make_approver
 from mini_coding.commands import CommandRegistry, default_commands
-from mini_coding.config import DEFAULT_BASE_URL, ConfigError, Settings, load_settings
+from mini_coding.config import (
+    DEFAULT_ANTHROPIC_BASE_URL,
+    DEFAULT_BASE_URL,
+    PROVIDER_KINDS,
+    ConfigError,
+    Settings,
+    load_settings,
+)
 from mini_coding.evals import (
     comparison_to_json,
     default_tasks_dir,
@@ -67,7 +75,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("prompt", nargs="*", help="prompt text; omit to start interactive chat")
     parser.add_argument("-m", "--model", help="model name (default: MINI_MODEL or gpt-4o-mini)")
-    parser.add_argument("--base-url", help="OpenAI-compatible API base URL")
+    parser.add_argument(
+        "--provider",
+        choices=list(PROVIDER_KINDS),
+        help="provider protocol: openai (default) or anthropic (MINI_PROVIDER / config.toml)",
+    )
+    parser.add_argument(
+        "--base-url",
+        help="API base URL (OpenAI-compatible, or Anthropic base ending in /anthropic or /v1)",
+    )
     parser.add_argument(
         "--config",
         type=Path,
@@ -121,6 +137,20 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _default_provider(settings: Settings) -> ModelProvider:
+    if settings.provider == "anthropic":
+        if not settings.api_key and settings.base_url == DEFAULT_ANTHROPIC_BASE_URL.rstrip("/"):
+            raise ConfigError(
+                "missing API key: set ANTHROPIC_API_KEY or MINI_API_KEY, "
+                "or pass --base-url for a local server"
+            )
+        return AnthropicProvider(
+            api_key=settings.api_key,
+            base_url=settings.base_url,
+            model=settings.model,
+            max_tokens=settings.max_output_tokens,
+            timeout=settings.request_timeout,
+            retry=RetryPolicy(max_attempts=settings.retry_max_attempts),
+        )
     if not settings.api_key and settings.base_url == DEFAULT_BASE_URL.rstrip("/"):
         raise ConfigError(
             "missing API key: set OPENAI_API_KEY or MINI_API_KEY, "
@@ -366,6 +396,7 @@ async def _amain(
         settings = load_settings(
             model=args.model,
             base_url=args.base_url,
+            provider=args.provider,
             workspace=args.cwd,
             max_turns=args.max_turns,
             context_limit=args.context_limit,
@@ -426,6 +457,9 @@ def build_eval_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json", action="store_true", help="print results as JSON")
     parser.add_argument("--timeout", type=float, help="per-task timeout in seconds")
+    parser.add_argument("--provider", choices=list(PROVIDER_KINDS), help="provider protocol")
+    parser.add_argument("--model", help="model name override")
+    parser.add_argument("--base-url", help="API base URL override")
     parser.add_argument("--save", type=Path, help="write raw results JSON to this path")
     parser.add_argument(
         "--compare",
@@ -455,7 +489,12 @@ async def _eval_main(argv: list[str], *, provider_factory: ProviderFactory | Non
         console.print("[red]error:[/] no eval tasks matched")
         return 2
     try:
-        settings = load_settings(config_path=args.config)
+        settings = load_settings(
+            model=args.model,
+            base_url=args.base_url,
+            provider=args.provider,
+            config_path=args.config,
+        )
         provider = (provider_factory or _default_provider)(settings)
     except ConfigError as exc:
         console.print(f"[red]error:[/] {redact_secrets(str(exc))}")
@@ -557,16 +596,27 @@ def _doctor_main(argv: list[str]) -> int:
     except ConfigError as exc:
         add("config", "fail", redact_secrets(str(exc)))
     else:
-        add("config", "ok", f"workspace={settings.workspace} model={settings.model}")
+        add(
+            "config",
+            "ok",
+            f"workspace={settings.workspace} model={settings.model} provider={settings.provider}",
+        )
 
     if settings is None:
         add("api_key", "warn", "configuration could not be loaded")
     elif settings.api_key:
         add("api_key", "ok", "API key is set")
-    elif settings.base_url != DEFAULT_BASE_URL.rstrip("/"):
+    elif settings.base_url != (
+        DEFAULT_ANTHROPIC_BASE_URL if settings.provider == "anthropic" else DEFAULT_BASE_URL
+    ).rstrip("/"):
         add("api_key", "ok", "using a custom base URL without an API key")
     else:
-        add("api_key", "warn", "missing API key: set OPENAI_API_KEY or MINI_API_KEY")
+        key_env = (
+            "ANTHROPIC_API_KEY or MINI_API_KEY"
+            if settings.provider == "anthropic"
+            else "OPENAI_API_KEY or MINI_API_KEY"
+        )
+        add("api_key", "warn", f"missing API key: set {key_env}")
 
     if settings is None:
         add("sandbox", "warn", "configuration could not be loaded")

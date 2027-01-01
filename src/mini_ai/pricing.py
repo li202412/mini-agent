@@ -35,6 +35,10 @@ DEFAULT_PRICES: dict[str, ModelPrice] = {
     "gpt-4o": ModelPrice(input_per_mtok=2.50, output_per_mtok=10.00),
     "deepseek-chat": ModelPrice(input_per_mtok=0.27, output_per_mtok=1.10),
     "deepseek-reasoner": ModelPrice(input_per_mtok=0.55, output_per_mtok=2.19),
+    "claude-sonnet-4-5": ModelPrice(input_per_mtok=3.0, output_per_mtok=15.0),
+    "claude-sonnet-4-5-20250929": ModelPrice(input_per_mtok=3.0, output_per_mtok=15.0),
+    "claude-3-5-sonnet-20241022": ModelPrice(input_per_mtok=3.0, output_per_mtok=15.0),
+    "claude-3-5-haiku-20241022": ModelPrice(input_per_mtok=0.8, output_per_mtok=4.0),
 }
 
 # Context windows for well-known models; unknown models fall back to the
@@ -44,6 +48,10 @@ DEFAULT_CONTEXT_LIMITS: dict[str, int] = {
     "gpt-4o": 128_000,
     "deepseek-chat": 64_000,
     "deepseek-reasoner": 64_000,
+    "claude-sonnet-4-5": 200_000,
+    "claude-sonnet-4-5-20250929": 200_000,
+    "claude-3-5-sonnet-20241022": 200_000,
+    "claude-3-5-haiku-20241022": 200_000,
 }
 
 
