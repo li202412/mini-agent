@@ -1,6 +1,6 @@
-# mini-agent agent instructions
+# minicoding agent instructions
 
-mini-agent is a small, readable Python coding agent. The goal is to keep the
+minicoding is a small, readable Python coding agent. The goal is to keep the
 core portable and the whole codebase learnable in one sitting.
 
 ## Architecture principles

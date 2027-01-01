@@ -1,4 +1,4 @@
-"""Command-line frontend for mini-agent."""
+"""Command-line frontend for minicoding."""
 
 from __future__ import annotations
 
@@ -132,7 +132,7 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="deny non-read-only tool calls (approval mode: readonly)",
     )
-    parser.add_argument("--version", action="version", version=f"mini-agent {__version__}")
+    parser.add_argument("--version", action="version", version=f"minicoding {__version__}")
     return parser
 
 
@@ -564,7 +564,7 @@ def _sessions_main(argv: list[str]) -> int:
 def build_doctor_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mini doctor",
-        description="Check the local environment and configuration for mini-agent.",
+        description="Check the local environment and configuration for minicoding.",
     )
     parser.add_argument(
         "--config",

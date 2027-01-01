@@ -265,7 +265,7 @@ def test_report_and_json_render_variants() -> None:
     buffer = io.StringIO()
     render_ablation_report(summaries, console=Console(file=buffer, width=220))
     output = buffer.getvalue()
-    assert "mini-agent ablations" in output
+    assert "minicoding ablations" in output
     assert "baseline" in output
     assert "±25.0pp" in output
     assert "checks failed" in output

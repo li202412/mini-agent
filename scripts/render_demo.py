@@ -181,7 +181,7 @@ def _render_svg(transcript: str) -> str:
         )
     content = "\n  ".join(body)
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" \
-viewBox="0 0 {width} {height}" role="img" aria-label="mini-agent terminal demo">
+viewBox="0 0 {width} {height}" role="img" aria-label="minicoding terminal demo">
   <defs>
     <style>
       text {{ font-family: "JetBrains Mono", "Cascadia Mono", Consolas, "Courier New", monospace;
@@ -194,7 +194,7 @@ viewBox="0 0 {width} {height}" role="img" aria-label="mini-agent terminal demo">
   <circle cx="20" cy="17" r="6" fill="#ff5f56"/>
   <circle cx="40" cy="17" r="6" fill="#ffbd2e"/>
   <circle cx="60" cy="17" r="6" fill="#27c93f"/>
-  <text x="{width // 2 - 105}" y="22" fill="#8b949e">mini-agent &#183; local mock model</text>
+  <text x="{width // 2 - 105}" y="22" fill="#8b949e">minicoding &#183; local mock model</text>
   <rect x="12" y="34" width="{width - 24}" height="{height - 46}" rx="8" fill="#0d1117"/>
   {content}
 </svg>

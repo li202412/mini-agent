@@ -58,7 +58,7 @@ Prefer small, focused changes and explain what you changed when you finish."""
 
 @dataclass(frozen=True, slots=True)
 class Settings:
-    """Resolved settings for one mini-agent process."""
+    """Resolved settings for one minicoding process."""
 
     api_key: str = ""
     base_url: str = DEFAULT_BASE_URL

@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem with mini-agent
+description: Report a reproducible problem with minicoding
 labels: ["bug"]
 body:
   - type: markdown
@@ -9,7 +9,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: mini-agent version
+      label: minicoding version
       description: Output of `mini --version`
     validations:
       required: true

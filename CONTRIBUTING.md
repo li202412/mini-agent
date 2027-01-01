@@ -1,9 +1,9 @@
 # Contributing
 
-Thanks for considering a contribution to mini-agent!
+Thanks for considering a contribution to minicoding!
 
-- Repository: <https://github.com/li202412/mini-agent>
-- Issues: <https://github.com/li202412/mini-agent/issues>
+- Repository: <https://github.com/li202412/minicoding>
+- Issues: <https://github.com/li202412/minicoding/issues>
 
 ## Requirements
 
@@ -63,7 +63,7 @@ and scans for committed secrets with gitleaks.
 ## Testing conventions
 
 - Tests must not access the network. Use `httpx.MockTransport` for provider tests and `FakeProvider` for loop / session / eval tests.
-- `tests/conftest.py` isolates `MINI_HOME` with an autouse fixture so tests never read or write the real `~/.mini-agent`.
+- `tests/conftest.py` isolates `MINI_HOME` with an autouse fixture so tests never read or write the real `~/.minicoding`.
 - MCP tests spawn a local temporary Python script as a stdio server; keep new MCP tests self-contained in `tmp_path`.
 - Keep runtime dependencies to `httpx` + `rich`; `mini_agent` must only import the standard library (guarded by `tests/test_architecture.py`).
 - `tests/test_e2e.py` launches the real CLI in a subprocess against a local mock SSE server.

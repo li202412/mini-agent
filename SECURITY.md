@@ -12,7 +12,7 @@ Security fixes are provided for the latest minor release:
 ## Reporting a vulnerability
 
 Please report security issues privately through
-[GitHub Security Advisories](https://github.com/li202412/mini-agent/security/advisories/new).
+[GitHub Security Advisories](https://github.com/li202412/minicoding/security/advisories/new).
 Do not open a public issue for vulnerabilities that include exploit details, secrets, or private
 paths.
 
@@ -36,10 +36,10 @@ Include in your report:
   sharing them.
 - Audit log values elide file bodies (`content` / `old_string` / `new_string` are stored as
   `<N chars>`); review `audit.jsonl` before sharing it.
-- On POSIX systems `~/.mini-agent/audit.jsonl` is created with `0o600` permissions where
+- On POSIX systems `~/.minicoding/audit.jsonl` is created with `0o600` permissions where
   supported, and the audit log rotates at 5 MB keeping up to 3 backups
   (`audit.jsonl.1`..`.3`). `mini` logs a warning when `config.toml` is readable by other
-  users; run `chmod 600 ~/.mini-agent/config.toml` if it stores an API key.
+  users; run `chmod 600 ~/.minicoding/config.toml` if it stores an API key.
 
 ## Automated security checks
 
@@ -62,7 +62,7 @@ uvx pip-audit -r requirements-audit.txt
 
 The approval modes, path validation, command policy, and project trust are guardrails
 against accidents, not a sandbox. By default (`sandbox = "local"`) `bash` executes arbitrary
-commands with the permissions of the user running mini-agent.
+commands with the permissions of the user running minicoding.
 
 Optional container isolation is available through `sandbox = "docker"` (or `--sandbox docker`
 / `MINI_SANDBOX=docker`): each `bash` command runs in a throwaway container with networking

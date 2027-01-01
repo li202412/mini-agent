@@ -60,7 +60,7 @@ representative at an online or offline event.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported to the community leaders responsible for enforcement at
-<https://github.com/li202412/mini-agent/issues>.
+<https://github.com/li202412/minicoding/issues>.
 All complaints will be reviewed and investigated promptly and fairly.
 
 All community leaders are obligated to respect the privacy and security of the
@@ -137,5 +137,5 @@ For answers to common questions about this code of conduct, see the FAQ at
 - 不进行人身攻击、骚扰、歧视或发布他人隐私信息；
 - 接受建设性反馈，并对自己的错误负责。
 
-如遇不当行为，请通过 <https://github.com/li202412/mini-agent/issues> 联系维护者。
+如遇不当行为，请通过 <https://github.com/li202412/minicoding/issues> 联系维护者。
 所有举报都会被及时、公正地处理，并尊重举报人的隐私。

@@ -222,7 +222,7 @@ def render_ablation_report(
 ) -> None:
     """Print a rich table comparing variants, plus failing task lines."""
     target = console or Console()
-    table = Table(title="mini-agent ablations")
+    table = Table(title="minicoding ablations")
     table.add_column("variant")
     table.add_column("runs", justify="right")
     table.add_column("pass", justify="right")

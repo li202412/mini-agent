@@ -99,7 +99,7 @@ def test_cli_version(tmp_path: Path) -> None:
     result = _run(["--version"], env=_env(tmp_path / "home"), cwd=tmp_path)
 
     assert result.returncode == 0
-    assert result.stdout.strip() == f"mini-agent {__version__}"
+    assert result.stdout.strip() == f"minicoding {__version__}"
 
 
 def test_cli_one_shot_against_mock_server(tmp_path: Path) -> None:
