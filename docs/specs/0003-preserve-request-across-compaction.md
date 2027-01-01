@@ -2,7 +2,7 @@
 
 ## 背景与证据
 
-0.10.0 的长会话证据（`docs/ablation-long-session-deepseek.json`、`docs/eval-baseline-deepseek-chat.json`）显示
+0.10.0 的长会话证据（`docs/results/ablation-long-session-deepseek.json`、`docs/results/eval-baseline-deepseek-chat.json`）显示
 压缩本身有效（tokens 约 1/5.6、成本约 1/5.1），但出现过两类退化：
 
 - 长会话消融 baseline 3 次中 1 次把整行日志而不是 id 写入 `out_2.txt`（格式漂移）；
@@ -46,7 +46,7 @@
 ## 验收与结果（2027-01-01，deepseek-chat）
 
 - 单测：`513 passed / 13 skipped`，覆盖率 94.05%，ruff / mypy strict 全过。
-- **长会话消融**（`docs/ablation-long-session-deepseek.json`，`baseline` ×5 vs `no-compaction` ×3）：
+- **长会话消融**（`docs/results/ablation-long-session-deepseek.json`，`baseline` ×5 vs `no-compaction` ×3）：
 
   | 变体 | 通过 | 平均轮数 | 平均压缩 | 平均 tokens | 平均耗时 | 总成本（每 run） |
   | --- | --- | --- | --- | --- | --- | --- |
@@ -56,7 +56,7 @@
   修复前（同一代码路径的原始行为）：长会话任务 0/8 通过。修复后通过率 2/3 → 5/5，模型现在真正按
   「一轮读一个 part」完成任务（19 轮 vs 0.10.0 的 8.3 轮）。tokens 降到约 1/1.65、每 run 成本降到
   约 1/1.29；但耗时变为 2.4×（每次运行约 16 次压缩摘要调用，每次都是独立的 LLM 请求）。
-- **17 任务全量基线**（`docs/eval-baseline-deepseek-chat.json`）：**17/17**，97 轮、236,162 tokens、
+- **17 任务全量基线**（`docs/results/eval-baseline-deepseek-chat.json`）：**17/17**，97 轮、236,162 tokens、
   116.12s、$0.0788；其中 `long-session-compaction` 18 轮、94,556 tokens、35.60s、$0.0340。
   其余 16 个任务合计 141,606 tokens、80.52s、$0.0448，与 0.10.0 的 16 任务基本一致（未回归）。
 

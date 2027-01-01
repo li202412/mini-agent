@@ -35,7 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Verified live through DeepSeek's Anthropic-compatible endpoint (`https://api.deepseek.com/anthropic`, model `deepseek-chat`): 17-task eval **17/17** (`docs/eval-anthropic-deepseek-chat.json`), 228,125 tokens, 101.89s, $0.0733 (long-session 24 turns, 12 compactions), vs OpenAI protocol **17/17** at 209,672 tokens, 94.19s, $0.0666 (19 turns, 8 compactions) — a single run, per-task variance in both directions. Official `api.anthropic.com` was not hit because no `ANTHROPIC_API_KEY` was configured locally; official Claude event shapes are covered by offline MockTransport tests.
+- Verified live through DeepSeek's Anthropic-compatible endpoint (`https://api.deepseek.com/anthropic`, model `deepseek-chat`): 17-task eval **17/17** (`docs/results/eval-anthropic-deepseek-chat.json`), 228,125 tokens, 101.89s, $0.0733 (long-session 24 turns, 12 compactions), vs OpenAI protocol **17/17** at 209,672 tokens, 94.19s, $0.0666 (19 turns, 8 compactions) — a single run, per-task variance in both directions. Official `api.anthropic.com` was not hit because no `ANTHROPIC_API_KEY` was configured locally; official Claude event shapes are covered by offline MockTransport tests.
 
 ## [0.11.0] - 2027-01-01
 
@@ -52,8 +52,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Long-session ablation (`docs/ablation-long-session-deepseek.json`: baseline ×5 at 4k, wide-context ×5 at 8k, no-compaction ×3): baseline **5/5**, 19.6 turns, **8.0 compactions/run** (was 16.2), 73,445 tokens (was 98,851), 23.8s (was 36.9s), $0.0240/run (was $0.0352); wide-context **5/5**, 3.2 compactions/run, 103,951 tokens, 15.6s, $0.0303/run; no-compaction 3/3, 161,262 tokens, 12.6s, $0.0447/run. Against no-compaction, 4k saves 55% tokens / 46% cost at 1.9× time and 8k saves 36% tokens / 32% cost at 1.23× time.
-- 17-task real-model baseline regenerated (`docs/eval-baseline-deepseek-chat.json`): **17/17**, 209,672 tokens, 94.19s, $0.0666 (long-session 19 turns, 70,500 tokens, 22.74s, $0.0230); the 0.10.1 figures (236,162 tokens, 116.12s, $0.0788) are superseded.
+- Long-session ablation (`docs/results/ablation-long-session-deepseek.json`: baseline ×5 at 4k, wide-context ×5 at 8k, no-compaction ×3): baseline **5/5**, 19.6 turns, **8.0 compactions/run** (was 16.2), 73,445 tokens (was 98,851), 23.8s (was 36.9s), $0.0240/run (was $0.0352); wide-context **5/5**, 3.2 compactions/run, 103,951 tokens, 15.6s, $0.0303/run; no-compaction 3/3, 161,262 tokens, 12.6s, $0.0447/run. Against no-compaction, 4k saves 55% tokens / 46% cost at 1.9× time and 8k saves 36% tokens / 32% cost at 1.23× time.
+- 17-task real-model baseline regenerated (`docs/results/eval-baseline-deepseek-chat.json`): **17/17**, 209,672 tokens, 94.19s, $0.0666 (long-session 19 turns, 70,500 tokens, 22.74s, $0.0230); the 0.10.1 figures (236,162 tokens, 116.12s, $0.0788) are superseded.
 
 ## [0.10.1] - 2027-01-01
 
@@ -65,8 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Long-session eval re-run (`docs/ablation-long-session-deepseek.json`, baseline ×5 vs no-compaction ×3): baseline **5/5** (was 2/3; unpatched behaviour re-ran 0/8 on 2027-01-01) at 19.2 turns, 16.2 compactions, 98,851 tokens, 36.9s, $0.0352/run vs no-compaction 3/3, 162,674 tokens, 15.6s, $0.0453/run. Tokens drop ~1/1.65 and cost per run ~1/1.29, but the 4000-token window now compacts nearly every turn and makes the run 2.4× slower than no-compaction; the earlier 1/5.6 and 1/5.1 claims are superseded.
-- 17-task real-model baseline regenerated (`docs/eval-baseline-deepseek-chat.json`): **17/17** passed, 97 turns, 236,162 tokens, 116.12s, $0.0788 (long-session task 18 turns, 94,556 tokens, 35.60s, $0.0340; the other 16 tasks unchanged in aggregate).
+- Long-session eval re-run (`docs/results/ablation-long-session-deepseek.json`, baseline ×5 vs no-compaction ×3): baseline **5/5** (was 2/3; unpatched behaviour re-ran 0/8 on 2027-01-01) at 19.2 turns, 16.2 compactions, 98,851 tokens, 36.9s, $0.0352/run vs no-compaction 3/3, 162,674 tokens, 15.6s, $0.0453/run. Tokens drop ~1/1.65 and cost per run ~1/1.29, but the 4000-token window now compacts nearly every turn and makes the run 2.4× slower than no-compaction; the earlier 1/5.6 and 1/5.1 claims are superseded.
+- 17-task real-model baseline regenerated (`docs/results/eval-baseline-deepseek-chat.json`): **17/17** passed, 97 turns, 236,162 tokens, 116.12s, $0.0788 (long-session task 18 turns, 94,556 tokens, 35.60s, $0.0340; the other 16 tasks unchanged in aggregate).
 
 ## [0.10.0] - 2027-01-01
 
@@ -75,10 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Task-level eval session settings: `EvalTask.compaction_enabled` / `context_limit` / `compact_threshold` from TOML `[task]`, resolved as `EvalOptions` > task > default; `EvalOptions.compaction_enabled` is now `bool | None`.
 - `EvalResult.compactions` (count of `CompactionFinished` events) is serialized to eval JSON with backward-compatible loading (missing = 0); ablations report `mean_compactions` in tables and JSON.
 - New behaviour-checked task `long-session-compaction` (17 tasks total, 7 harder ones): eight ~5KB log parts read one per turn, matching ids written to `out_N.txt`; task-level `context_limit=4000` triggers mid-loop compaction at the default 0.8 threshold; offline reference solution asserts `compactions >= 1`.
-- Long-session evidence (`docs/ablation-long-session-deepseek.json`, 3 repeats each): baseline 2/3 passed with mean 3.3 compactions, 28,307 tokens, 10.7s, $0.0260 vs no-compaction 3/3, 157,459 tokens, 14.9s, $0.1314 (tokens ~1/5.6, cost ~1/5.1). Full 17-task baseline: 16/17, 80 turns, 145,844 tokens, 74.88s, $0.0452; the failure was `long-session-compaction` stopping early after one compaction. Known limitation recorded: the summary prompt can lose task details across compaction.
+- Long-session evidence (`docs/results/ablation-long-session-deepseek.json`, 3 repeats each): baseline 2/3 passed with mean 3.3 compactions, 28,307 tokens, 10.7s, $0.0260 vs no-compaction 3/3, 157,459 tokens, 14.9s, $0.1314 (tokens ~1/5.6, cost ~1/5.1). Full 17-task baseline: 16/17, 80 turns, 145,844 tokens, 74.88s, $0.0452; the failure was `long-session-compaction` stopping early after one compaction. Known limitation recorded: the summary prompt can lose task details across compaction.
 - Final-turn wrap-up (spec: `docs/specs/0001-final-turn-wrap-up.md`): `AgentHarnessConfig.wrap_up_final_turn` (kernel default on), `Settings` / `config.toml` `wrap_up_final_turn`, `EvalOptions.wrap_up_final_turn`, `Variant.wrap_up_final_turn`. On the final allowed turn the loop sends `tools=[]` and appends a final-turn notice to the system prompt so the model summarises and ends with `completed` instead of exhausting `max_turns`; ignored tool calls keep the old safe behaviour.
 - `EvalOptions.max_turns` / `Variant.max_turns` budget override and ablation variants `no-wrap-up`, `tight-wrap-up`, `tight-no-wrap-up`.
-- Real evidence: default 16-task run with wrap-up scored 16/16 (76 turns, 136,581 tokens, 74.80s, $0.0425); `docs/ablation-wrap-up-deepseek.json` (normal budget: baseline 48/48 vs no-wrap-up 16/16, both 100%); `docs/ablation-wrapup-stress-deepseek.json` (`max_turns=3`: tight-wrap-up 6/16 vs tight-no-wrap-up 4/16, all `max_turns` failures removed, tokens −19.5%). Regenerated `docs/eval-baseline-deepseek-chat.json`.
+- Real evidence: default 16-task run with wrap-up scored 16/16 (76 turns, 136,581 tokens, 74.80s, $0.0425); `docs/results/ablation-wrap-up-deepseek.json` (normal budget: baseline 48/48 vs no-wrap-up 16/16, both 100%); `docs/results/ablation-wrapup-stress-deepseek.json` (`max_turns=3`: tight-wrap-up 6/16 vs tight-no-wrap-up 4/16, all `max_turns` failures removed, tokens −19.5%). Regenerated `docs/results/eval-baseline-deepseek-chat.json`.
 
 ## [0.9.0] - 2027-01-01
 
@@ -88,9 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ablation and repeatability runner: `mini_coding/evals/ablation.py` (`Variant`, `run_ablation`, `summarize_variant`, report/JSON renderers) plus `scripts/run_ablation.py` with built-in variants `baseline`, `no-compaction`, `aggressive-compaction`, `sequential-tools`, `reasoner` and `name[:repeats]` syntax; `tests/test_ablation.py`.
 - Three more behaviour-checked tasks: `fix-config-precedence`, `fix-retry-boundary` and `parallel-independent-checks` (16 tasks total, 6 harder tasks with offline `FakeProvider` reference solutions; the parallel task asserts three 1.5s calls finish in under 4s).
 - Mid-loop compaction: kernel `before_turn` hook in `run_agent_loop`/`AgentHarnessConfig` and `CodingSession._before_turn` compact between tool turns from turn 2 using anchored usage; compaction summary usage is merged into the next `TurnFinished`. Fixed `safe_split_index` so a split can never orphan parallel tool results from their tool call (previously caused HTTP 400 on summary/continuation requests), with regression tests.
-- Real ablation baselines: `docs/ablation-deepseek-chat.json` (16 tasks: baseline 47/48 = 97.9% ±2.9pp over 3 repeats; `aggressive-compaction` with `context_limit=200` drops to 11/16 = 68.8% at +44% tokens and +183% time; `no-compaction` 15/16; `sequential-tools` 15/16; `reasoner` 14/16 at ~2.7× per-run cost; all failures `max_turns`) and `docs/ablation-parallel-deepseek.json` (parallel 4.29s vs sequential 7.89s on the parallel task).
+- Real ablation baselines: `docs/results/ablation-deepseek-chat.json` (16 tasks: baseline 47/48 = 97.9% ±2.9pp over 3 repeats; `aggressive-compaction` with `context_limit=200` drops to 11/16 = 68.8% at +44% tokens and +183% time; `no-compaction` 15/16; `sequential-tools` 15/16; `reasoner` 14/16 at ~2.7× per-run cost; all failures `max_turns`) and `docs/results/ablation-parallel-deepseek.json` (parallel 4.29s vs sequential 7.89s on the parallel task).
 - Manual `Real-model evals` workflow (`.github/workflows/eval-real.yml`): `workflow_dispatch` for eval or ablation, skips with a notice when `DEEPSEEK_API_KEY` is not configured, uploads result artifacts.
-- Regenerated 16-task `docs/eval-baseline-deepseek-chat.json` (15/16 passed, 152,019 tokens, 101.01s, $0.0469; the failure is `max_turns`).
+- Regenerated 16-task `docs/results/eval-baseline-deepseek-chat.json` (15/16 passed, 152,019 tokens, 101.01s, $0.0469; the failure is `max_turns`).
 - `tests/test_docker_integration.py`: opt-in real-container tests (skipped unless `MINI_TEST_DOCKER=1`; override the image with `MINI_TEST_DOCKER_IMAGE`) covering workspace writes, cgroup limits, network isolation, exit-code propagation, and timeout/cancel container cleanup.
 - README/README.en Docker sandbox verification record and `docs/design.md` notes from a real Docker 29.8.0 run, including the default `python:3.12-alpine` image (pulled through a registry mirror after direct Docker Hub access timed out; `Python 3.12.16`): 4 integration tests in 6.21s, cgroup v2 limits, loopback-only network, timeout/cancel reaping with no leftovers, and a real deepseek-chat task running `python hello.py` inside the container.
 
@@ -134,7 +134,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Regenerated `docs/eval-baseline-deepseek-chat.json` on the 13-task suite: `deepseek-chat` scored 12/13 (63 turns, 103,151 tokens, 58.59s); the single failure was `fix-boundary-case`, whose checks actually passed but the agent did not finish within `max_turns` (`stop_reason=max_turns`), documenting a real "fixed it but would not stop" behaviour.
+- Regenerated `docs/results/eval-baseline-deepseek-chat.json` on the 13-task suite: `deepseek-chat` scored 12/13 (63 turns, 103,151 tokens, 58.59s); the single failure was `fix-boundary-case`, whose checks actually passed but the agent did not finish within `max_turns` (`stop_reason=max_turns`), documenting a real "fixed it but would not stop" behaviour.
 - README redesign: badges, top-level verifiable metrics table, collapsible feature list, design-trades summary, explicit real-model evaluation table (including the failure), reproducible demo, and clarified release steps. `README.en.md` mirrors the same structure.
 - `SECURITY.md` scope notes now describe symlink containment for workspace tools; supported version moves to 0.7.x.
 - `docs/design.md` adds a quick index of the core decisions for interview / review walkthroughs and a 0.7.0 section.
@@ -183,7 +183,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AgentFinished.finish_reason` propagates the provider's final `finish_reason`; a warning is printed when a response is truncated (`finish_reason=length`).
 - MCP config parse failures and invalid shapes are logged as warnings; MCP timeouts and failures include a short stderr tail.
 - Eval loader validates duplicate task ids, empty `[[checks]]`, and seed file paths escaping the workspace.
-- Saved 10-task DeepSeek baseline at `docs/eval-baseline-deepseek-chat.json`.
+- Saved 10-task DeepSeek baseline at `docs/results/eval-baseline-deepseek-chat.json`.
 - Project governance files: `CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, issue/PR templates, Dependabot config, and `.editorconfig`.
 - Coverage gate (`pytest-cov`, `fail_under = 80`), mypy now checks `src` and `tests`, and CI runs a wheel installation smoke test.
 

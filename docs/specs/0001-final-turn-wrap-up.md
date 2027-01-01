@@ -6,7 +6,7 @@
 模型「改对了但收不了尾」。
 
 - 全量单次：15/16（`fix-cache-expiry` 8 轮耗尽）
-- `docs/ablation-deepseek-chat.json`：baseline 47/48（唯一失败 `break-import-cycle#2` `max_turns`）、
+- `docs/results/ablation-deepseek-chat.json`：baseline 47/48（唯一失败 `break-import-cycle#2` `max_turns`）、
   `no-compaction` 15/16、`sequential-tools` 15/16、`reasoner` 14/16、`aggressive-compaction` 11/16，
   失败原因全部为 `stop_reason=max_turns`
 
@@ -39,7 +39,7 @@
 ## 验证计划
 
 - 本地门禁（ruff / mypy strict / pytest --cov）
-- 真实消融：`scripts/run_ablation.py --variants "baseline:3,no-wrap-up:1" --concurrency 4 --save docs/ablation-wrap-up-deepseek.json`
+- 真实消融：`scripts/run_ablation.py --variants "baseline:3,no-wrap-up:1" --concurrency 4 --save docs/results/ablation-wrap-up-deepseek.json`
   对比同一轮里 baseline（收尾开启）与 no-wrap-up（关闭）的通过率、turns、tokens、成本
 - 重跑 16 任务单次基线，更新 README / design.md / CHANGELOG
 

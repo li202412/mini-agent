@@ -70,11 +70,11 @@ Anthropic 原生端点需要 `max_tokens`；同时 DeepSeek 提供 Anthropic 兼
   不重试、脱敏、客户端复用与关闭、配置优先级与默认模型/base_url/Key；真实 CLI 子进程 E2E 对本地
   Anthropic mock SSE 服务完成 `write` 工具调用 + 文本收尾两轮循环。
 - **真机结果**（DeepSeek Anthropic 兼容端点 `https://api.deepseek.com/anthropic`，`deepseek-chat`，
-  `docs/eval-anthropic-deepseek-chat.json`）：
+  `docs/results/eval-anthropic-deepseek-chat.json`）：
 
   | 协议 | 通过 | 总 tokens（输入 / 输出） | 总耗时 | 总成本（参考价） | long-session 轮数 / 压缩 |
   | --- | --- | --- | --- | --- | --- |
-  | OpenAI（`docs/eval-baseline-deepseek-chat.json`） | 17/17 | 209,672（197,680 / 11,992） | 94.19s | $0.0666 | 19 / 8 |
+  | OpenAI（`docs/results/eval-baseline-deepseek-chat.json`） | 17/17 | 209,672（197,680 / 11,992） | 94.19s | $0.0666 | 19 / 8 |
   | Anthropic（本次） | **17/17** | 228,125（213,987 / 14,138，+8.8%） | 101.89s（+8.2%） | $0.0733 | 24 / 12 |
 
   两者 17/17 全过；约 8% 的总差异在各任务上方向不一（如 `fix-cache-expiry` 18,244→13,147），符合

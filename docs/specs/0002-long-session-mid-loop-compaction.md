@@ -24,7 +24,7 @@
 - 单测：任务字段解析与校验、`EvalOptions` 覆盖优先级、`compactions` 计数与 JSON 往返、消融
   `mean_compactions`、离线参考解（`SUMMARY_SYSTEM_PROMPT` 单独应答，8 读 + 8 写，断言 `passed`
   且 `compactions >= 1`）全部通过。
-- 真实长会话消融（`docs/ablation-long-session-deepseek.json`，各 3 次重复）：
+- 真实长会话消融（`docs/results/ablation-long-session-deepseek.json`，各 3 次重复）：
   `baseline` 2/3 通过、平均 3.3 次 mid-loop 压缩、28,307 tokens、10.7s、$0.0260；
   `no-compaction` 3/3 通过、0 次压缩、157,459 tokens、14.9s、$0.1314。
   压缩把 tokens 降到约 1/5.6、成本降到约 1/5.1。
