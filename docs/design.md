@@ -11,13 +11,13 @@
 | 3 | 并行工具调度三步走 | 审批串行 → 工具并发 → 结果按原序回填；取消靠 `FIRST_COMPLETED` 竞速 | 关键取舍 3、4、13 | `tests/test_loop.py` |
 | 4 | append-only 会话树 | `id/parent_id` + 重放规则，分叉与压缩都只追加条目 | 关键取舍 5 | `tests/test_session_tree.py` |
 | 5 | 审批走 hook、安全分层 | 审批 / 命令策略 / 项目信任 / 脱敏 / 审计各管一层，并承认不是沙箱 | 关键取舍 7、8、17 | `tests/test_approvals.py`、`test_policy.py`、`test_path_safety.py` |
-| 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
-| 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`docs/ablation-parallel-deepseek.json`、`tests/test_ablation.py` |
-| 11 | 最后一轮收尾 | 最后一轮隐藏工具+收尾提示，把「改对了但收不了尾」变成正常完成；预算压力下 6/16 vs 4/16 | 关键取舍 27 | `docs/specs/0001-final-turn-wrap-up.md`、`docs/ablation-wrapup-stress-deepseek.json`、`tests/test_loop.py` |
-| 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 长会话任务；修复后 5/5 通过（0.10.0 为 2/3）；后续由关键取舍 30 把 4k 压缩降到 8.0 次/run | 关键取舍 28、29、30 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/specs/0003-preserve-request-across-compaction.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
+| 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/results/eval-baseline-deepseek-chat.json` |
+| 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/results/ablation-deepseek-chat.json`、`docs/results/ablation-parallel-deepseek.json`、`tests/test_ablation.py` |
+| 11 | 最后一轮收尾 | 最后一轮隐藏工具+收尾提示，把「改对了但收不了尾」变成正常完成；预算压力下 6/16 vs 4/16 | 关键取舍 27 | `docs/specs/0001-final-turn-wrap-up.md`、`docs/results/ablation-wrapup-stress-deepseek.json`、`tests/test_loop.py` |
+| 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 长会话任务；修复后 5/5 通过（0.10.0 为 2/3）；后续由关键取舍 30 把 4k 压缩降到 8.0 次/run | 关键取舍 28、29、30 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/specs/0003-preserve-request-across-compaction.md`、`docs/results/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
 | 13 | 压缩不丢任务约束 | 摘要请求改单条转写消息、压缩消息固定请求原文 + 继续执行指令；5/5 通过，成本 −22%/tokens −39%（0.10.1 时小窗压缩 16 次/run） | 关键取舍 29 | `docs/specs/0003-preserve-request-across-compaction.md`、`tests/test_compaction.py` |
-| 14 | 压缩只做有进展的压缩 | `plan_compaction` 跳过仅剩摘要或回收 < keep/8 的切分，把更多真实交换折进摘要；4k 压缩 16.2→8.0 次/run（tokens −55%/成本 −46%），8k 3.2 次/run（耗时 1.23×） | 关键取舍 30 | `docs/specs/0004-compaction-progress-and-window.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_compaction.py` |
-| 15 | 原生 Anthropic Provider | 在 `mini_ai` 实现 Messages API 流式客户端（不动内核协议）：`tool_use`/`tool_result` 块、严格交替合并、`partial_json` 累积、缓存 token 计入输入锚定；同模型真机 17/17 | 关键取舍 31 | `docs/specs/0005-anthropic-provider.md`、`src/mini_ai/anthropic.py`、`tests/test_anthropic.py`、`docs/eval-anthropic-deepseek-chat.json` |
+| 14 | 压缩只做有进展的压缩 | `plan_compaction` 跳过仅剩摘要或回收 < keep/8 的切分，把更多真实交换折进摘要；4k 压缩 16.2→8.0 次/run（tokens −55%/成本 −46%），8k 3.2 次/run（耗时 1.23×） | 关键取舍 30 | `docs/specs/0004-compaction-progress-and-window.md`、`docs/results/ablation-long-session-deepseek.json`、`tests/test_compaction.py` |
+| 15 | 原生 Anthropic Provider | 在 `mini_ai` 实现 Messages API 流式客户端（不动内核协议）：`tool_use`/`tool_result` 块、严格交替合并、`partial_json` 累积、缓存 token 计入输入锚定；同模型真机 17/17 | 关键取舍 31 | `docs/specs/0005-anthropic-provider.md`、`src/mini_ai/anthropic.py`、`tests/test_anthropic.py`、`docs/results/eval-anthropic-deepseek-chat.json` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -272,8 +272,8 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **`CodingSession._before_turn`**：`turn <= 1` 直接返回（首轮由 `prompt()` 开始前的检查覆盖）；之后用与首轮相同的 `needs_compaction(..., anchor=self._anchor)` 判断，命中则 `yield CompactionStarted` → `await compact_history` → `_apply_compaction` → `yield CompactionFinished`。压缩摘要的 usage 累积到 `_pending_compaction_usage`，并入下一次 `TurnFinished` 展示并计入 tracker；若流被取消在 finally 里补记。摘要失败时 `yield AgentError("compaction failed: ...")` 后继续跑（与首轮压缩失败语义一致）
 - **借用 `_apply_compaction` 的原位替换**：`AgentHarness.replace_messages` 用 `self._messages[:] = ...` 原地改列表，`run_agent_loop` 持有的 `messages` 正是同一个 list 对象，因此压缩后循环下一轮自动看到新历史；`_apply_compaction` 同时清空锚点，下一轮 `TurnFinished` 会重新锚定
 - **修复 `safe_split_index` 并行结果 bug**：原实现只检查 `messages[split-1]` 是否是带 tool_calls 的 assistant，切点落在并行工具结果中间（如 `Assistant(c1,c2), ToolResult(c1), ToolResult(c2)` 从 c2 开始保留）时会把 `ToolResult(c2)` 留给 recent、把它的 call 留在 older，摘要请求与后续请求都被 provider 以 HTTP 400 拒绝。新增 `_splits_tool_exchange`：切点后首条是 `ToolResultMessage` 或切点前是带 tool_calls 的 assistant 时都继续左移，保证「call 与它的全部结果」永不被拆开；补 `test_safe_split_index_never_orphans_parallel_tool_results` 与 `test_compact_history_keeps_parallel_results_with_their_call`
-- **并行可测任务**：新增 `parallel-independent-checks`（3 个各自 `sleep(1.5)` 的 bash 调用，要求同一轮并行发出，最后写 `result.txt`）；离线参考解同时断言耗时 <4s，证明并行执行；真实模型专项消融（`docs/ablation-parallel-deepseek.json`）：baseline 3/3、均值 **4.29s**；`sequential-tools` 3/3、均值 **7.89s**（约省 2×1.5s），tokens/成本/通过率一致
-- **16 任务全量消融重跑**（`docs/ablation-deepseek-chat.json`）：baseline ×3 = 47/48（97.9% ±2.9pp）；`no-compaction` 15/16；`aggressive-compaction(context_limit=200)` 11/16（68.8%，tokens +44%、耗时 +183%、单次成本 +62%，失败全部 `max_turns`）；`sequential-tools` 15/16；`reasoner` 14/16（87.5%，tokens +26%、单次成本 ≈2.7×）。所有失败均为 `max_turns`：改对了但收不了尾仍是主因；决策是默认阈值和并行开关都保持不动，mid-loop 压缩只在真实长会话接近阈值时生效
+- **并行可测任务**：新增 `parallel-independent-checks`（3 个各自 `sleep(1.5)` 的 bash 调用，要求同一轮并行发出，最后写 `result.txt`）；离线参考解同时断言耗时 <4s，证明并行执行；真实模型专项消融（`docs/results/ablation-parallel-deepseek.json`）：baseline 3/3、均值 **4.29s**；`sequential-tools` 3/3、均值 **7.89s**（约省 2×1.5s），tokens/成本/通过率一致
+- **16 任务全量消融重跑**（`docs/results/ablation-deepseek-chat.json`）：baseline ×3 = 47/48（97.9% ±2.9pp）；`no-compaction` 15/16；`aggressive-compaction(context_limit=200)` 11/16（68.8%，tokens +44%、耗时 +183%、单次成本 +62%，失败全部 `max_turns`）；`sequential-tools` 15/16；`reasoner` 14/16（87.5%，tokens +26%、单次成本 ≈2.7×）。所有失败均为 `max_turns`：改对了但收不了尾仍是主因；决策是默认阈值和并行开关都保持不动，mid-loop 压缩只在真实长会话接近阈值时生效
 
 ### 27. 最后一轮收尾（final-turn wrap-up）
 
@@ -282,8 +282,8 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **配置透传**：`Settings.wrap_up_final_turn`（`config.toml` 键、默认 true）→ `CodingSession` → harness config；`EvalOptions.wrap_up_final_turn` / `Variant.wrap_up_final_turn`；`EvalOptions.max_turns` / `Variant.max_turns` 支持预算压力实验；脚本内置 `no-wrap-up`、`tight-wrap-up`、`tight-no-wrap-up`
 - **实测**（deepseek-chat，2026-12-31/2027-01-01）：
   - 默认 16 任务全量：**16/16**，76 轮、136,581 tokens、74.80s、$0.0425（上一轮收尾前 15/16 `fix-cache-expiry` `max_turns`）
-  - 正常预算消融（`docs/ablation-wrap-up-deepseek.json`）：baseline ×3 = 48/48（100% ±0.0pp）vs `no-wrap-up` 16/16（100%）——本轮无任务耗尽轮数，测不出差异，也没有回退（tokens +2% 噪声）
-  - 预算压力（`max_turns=3`，`docs/ablation-wrapup-stress-deepseek.json`）：`tight-wrap-up` **6/16（37.5%）** vs `tight-no-wrap-up` **4/16（25.0%）**；收尾开启的失败中已无 `max_turns`（全变成检查未通过），关闭时 8 个失败全是 `max_turns`；tokens 3570 vs 4436（−19.5%），成本 $0.0189 vs $0.0222（−15%）
+  - 正常预算消融（`docs/results/ablation-wrap-up-deepseek.json`）：baseline ×3 = 48/48（100% ±0.0pp）vs `no-wrap-up` 16/16（100%）——本轮无任务耗尽轮数，测不出差异，也没有回退（tokens +2% 噪声）
+  - 预算压力（`max_turns=3`，`docs/results/ablation-wrapup-stress-deepseek.json`）：`tight-wrap-up` **6/16（37.5%）** vs `tight-no-wrap-up` **4/16（25.0%）**；收尾开启的失败中已无 `max_turns`（全变成检查未通过），关闭时 8 个失败全是 `max_turns`；tokens 3570 vs 4436（−19.5%），成本 $0.0189 vs $0.0222（−15%）
   - 结论：机制只在预算真正触底时生效，默认开启、长预算无副作用
 - **局限**：最后一轮禁工具意味着还差最后一次修改的任务无法在最后轮完成（旧行为同样 `max_turns` 失败，但至少现在能保留已完成修改并总结）；效果依赖任务确实会触底，正常预算下需要靠压力实验或长会话任务才能观测
 
@@ -292,14 +292,14 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **任务级会话设置**：`EvalTask` 新增 `compaction_enabled` / `context_limit` / `compact_threshold`（TOML `[task]` 可选字段），`run_task` 解析优先级为 `EvalOptions`（变体显式覆盖）> 任务设置 > 默认（`compaction_enabled=False`、`compact_threshold=0.8`）；`EvalOptions.compaction_enabled` 改为 `bool | None`（`None` 表示未指定）。这样任务可以在**不改默认阈值**的前提下用小窗口在真实模型上触发 mid-loop 压缩
 - **压缩可观测**：`EvalResult.compactions` 统计 `CompactionFinished` 事件数，写入 results JSON 并向后兼容旧基线（缺省 0）；消融汇总新增 `mean_compactions` 并在表格/JSON 展示
 - **新任务 `long-session-compaction`**：8 个约 5KB 的日志 part 文件，要求按顺序逐 part `read` 并把 `flag=yes` 的 id 写入 `out_N.txt`；进度落在文件上（压缩后可从工作区恢复），检查脚本逐文件比对。任务设置 `context_limit=4000`、`compaction_enabled=true`、`max_turns=24`
-- **实测（deepseek-chat，各 3 次重复，`docs/ablation-long-session-deepseek.json`）**：`baseline` 2/3、平均 3.3 次压缩、28,307 tokens、10.7s、$0.0260；`no-compaction` 3/3、0 次压缩、157,459 tokens、14.9s、$0.1314 → tokens 约 1/5.6、成本约 1/5.1
+- **实测（deepseek-chat，各 3 次重复，`docs/results/ablation-long-session-deepseek.json`）**：`baseline` 2/3、平均 3.3 次压缩、28,307 tokens、10.7s、$0.0260；`no-compaction` 3/3、0 次压缩、157,459 tokens、14.9s、$0.1314 → tokens 约 1/5.6、成本约 1/5.1
 - **暴露的真实问题**：baseline 一次把整行日志而非 id 写入 `out_2.txt`；17 任务全量单次 16/17，`long-session-compaction` 发生 1 次压缩后 6 轮提前收尾（`out_3.txt` 缺失）。根因是 `compact_history` 用摘要替换了包含原始用户请求的旧消息，摘要提示未强制保留精确任务约束 → 记录为下一步（保留当前用户请求关键约束 / 改进摘要提示，再用更长任务复测），不通过放宽检查来掩盖
 
 ### 29. 压缩保留当前用户请求 / 转写式摘要（0.10.1）
 
 - **复测暴露的三个根因**（2027-01-01，deepseek-chat）：未修复代码在长会话任务上 0/8 通过；① `_summarize` 原样重放 `messages[:split]`（含 tool_calls），模型把摘要请求当对话延续，输出 `out_1.txt written. Now reading part_2.txt.` + `<｜｜DSML｜｜ calls>` 工具调用标记文本污染摘要；② 压缩把原始用户请求替换成摘要，精确约束丢失；③ 压缩后的历史以摘要 user 消息开头，模型写完一个短工具结果就当作最终答复（`Next: part_3.txt.` 却不调用工具）。只固定请求原文（0/3）或把请求放摘要前（0/3）都不能解决
 - **方案**：`render_transcript` 把旧消息渲染成 `## User` / `## Assistant`（含 `[tool call: name(args)]`）/ `## Tool result (name)` 纯文本，`summary_request` 作为**单条 user 消息**发给摘要器（`tools=[]`）；`summary_message(summary, preserved_request)` 在摘要后追加 `[Current user request — preserved verbatim]` 原文与 `CONTINUATION_NOTICE`（继续执行直到全部要求完成、不要在还有工作时停下来汇报进度）；`pinned_request(older)` 倒序取最新真实用户消息，只有摘要时沿用上次固定的请求；`compaction` 条目 payload 增加可选 `preserved_request`，重放兼容旧条目
-- **实测（`docs/ablation-long-session-deepseek.json`，baseline ×5 vs no-compaction ×3）**：baseline **5/5**、19.2 轮、16.2 次压缩、98,851 tokens、36.9s、$0.0352/run；no-compaction 3/3、19.0 轮、162,674 tokens、15.6s、$0.0453/run。17 任务全量 **17/17**、236,162 tokens、116.12s、$0.0788（其中长会话 18 轮、94,556 tokens、35.60s、$0.0340）
+- **实测（`docs/results/ablation-long-session-deepseek.json`，baseline ×5 vs no-compaction ×3）**：baseline **5/5**、19.2 轮、16.2 次压缩、98,851 tokens、36.9s、$0.0352/run；no-compaction 3/3、19.0 轮、162,674 tokens、15.6s、$0.0453/run。17 任务全量 **17/17**、236,162 tokens、116.12s、$0.0788（其中长会话 18 轮、94,556 tokens、35.60s、$0.0340）
 - **如实记录的代价**：通过率修复以严格遵守「一轮一个 part」为代价（19 轮 vs 0.10.0 的 8.3 轮）；`context_limit=4000` 下系统+工具约 1.1k、一个 5KB part 约 1.1k，压缩几乎每轮触发（16.2 次/run），每次摘要都是独立 LLM 请求 → 耗时 ×2.4，成本优势从 0.10.0 的 1/5.1 缩小到 1/1.29（/run）。下一步：滞回、避免反复摘要仅有摘要的前缀、或在 8k 窗口复测
 
 ### 30. 压缩进度守卫、上一版摘要合并与 8k 窗口复测（0.11.0）
@@ -307,7 +307,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **诊断证据**（2027-01-01，deepseek-chat，0.10.1 代码）：4k 长会话一次运行 19 次压缩里有 16 次 `removed=1` —— 待压缩前缀只剩上一条摘要消息；`safe_split_index` 为保住最近工具交换把切分点留在摘要之后，于是每轮都在重写摘要，tokens 出现 `1774→1793`、`1848→1850` 不降反增，摘要从 571 膨胀到 744 tokens，却继续触发压缩。另一些切分只把约 40 tokens 的写交换折进摘要，省 54 tokens 却付出一次完整摘要请求
 - **`plan_compaction`（`mini_coding/context_window.py`）**：先按 `safe_split_index` 取贪心切分；若前缀中非摘要消息 token 少于 `max(1, keep_tokens // 8)`（包括仅剩摘要），就沿下一个安全的工具交换边界右移切分，把更多真实消息折进摘要；找不到安全边界则返回 `None`。`compact_history` 返回 `None`，`CodingSession._can_compact()` 在 `prompt()` 首轮检查、`_before_turn` 与溢出恢复前统一判断，跳过时不再发孤立的 `CompactionStarted` 或摘要请求
 - **上一版摘要渲染**：`mini_agent/session/memory.py` 新增 `is_summary_message` / `summary_body`；`render_transcript` 把摘要消息渲染成 `## Previous summary`（只带摘要正文，不重复 pinned request 与继续指令）；`SUMMARY_SYSTEM_PROMPT` 要求合并上一版摘要、精简到 200 词内、删除过期细节，`summary_request` 同步说明
-- **实测（`docs/ablation-long-session-deepseek.json`，baseline ×5 / wide-context ×5 / no-compaction ×3）**：4k `baseline` **5/5**、19.6 轮、**8.0 次压缩**、73,445 tokens、23.8s、$0.0240/run（对比 0.10.1：16.2 次、98,851 tokens、36.9s、$0.0352/run；对比 no-compaction 161,262 tokens、$0.0447/run 为 tokens −55%、成本 −46%，耗时 1.9×）；8k `wide-context`（`Variant.context_limit=8000`）**5/5**、18.6 轮、3.2 次压缩、103,951 tokens、15.6s、$0.0303/run（对比 no-compaction tokens −36%、成本 −32%、耗时 1.23×）。17 任务全量 **17/17**、209,672 tokens、94.19s、$0.0666（长会话 19 轮、70,500 tokens、22.74s、$0.0230；0.10.1 为 236,162 tokens、116.12s、$0.0788）
+- **实测（`docs/results/ablation-long-session-deepseek.json`，baseline ×5 / wide-context ×5 / no-compaction ×3）**：4k `baseline` **5/5**、19.6 轮、**8.0 次压缩**、73,445 tokens、23.8s、$0.0240/run（对比 0.10.1：16.2 次、98,851 tokens、36.9s、$0.0352/run；对比 no-compaction 161,262 tokens、$0.0447/run 为 tokens −55%、成本 −46%，耗时 1.9×）；8k `wide-context`（`Variant.context_limit=8000`）**5/5**、18.6 轮、3.2 次压缩、103,951 tokens、15.6s、$0.0303/run（对比 no-compaction tokens −36%、成本 −32%、耗时 1.23×）。17 任务全量 **17/17**、209,672 tokens、94.19s、$0.0666（长会话 19 轮、70,500 tokens、22.74s、$0.0230；0.10.1 为 236,162 tokens、116.12s、$0.0788）
 - **权衡与限制**：4k 更省 token/成本但摘要调用仍较多、延迟 1.9×；8k 更快但保留原文更多、token 略高；摘要输出仍约 420–700 tokens（200 词目标未严格达成）；`tests/test_evals.py` 任务级压缩测试改为两次工具调用，以符合「只做有进展压缩」的新语义
 
 ### 31. 原生 Anthropic Messages Provider（0.12.0）

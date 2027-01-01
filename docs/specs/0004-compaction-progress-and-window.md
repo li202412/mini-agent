@@ -48,7 +48,7 @@
   新增测试覆盖：`plan_compaction` 越过仅摘要前缀、回收阈值推进、仅剩摘要+单个交换返回
   `None`、`CodingSession` 跳过时不发事件/不请求摘要、`## Previous summary` 转写不含
   pinned request/继续指令、摘要辅助函数（含旧格式）。
-- **长会话消融**（`docs/ablation-long-session-deepseek.json`，
+- **长会话消融**（`docs/results/ablation-long-session-deepseek.json`，
   `--filter long-session --variants "baseline:5,wide-context:5,no-compaction:3"`）：
 
   | 变体 | 通过 | 平均轮数 | 平均压缩 | 平均 tokens | 平均耗时 | 每 run 成本 |
@@ -62,7 +62,7 @@
     成本 −46%，耗时仍为 1.9×。
   - 8k `wide-context` 对比关闭压缩：tokens −36%、成本 −32%、耗时仅 1.23×。
   - 4k 更省 token/成本但摘要调用仍较多；8k 更快但保留更多原文，tokens 略高。
-- **17 任务全量基线**（`docs/eval-baseline-deepseek-chat.json`）：**17/17**，
+- **17 任务全量基线**（`docs/results/eval-baseline-deepseek-chat.json`）：**17/17**，
   209,672 tokens、94.19s、$0.0666（0.10.1 为 236,162 tokens、116.12s、$0.0788）；
   其中 `long-session-compaction` 19 轮、70,500 tokens、22.74s、$0.0230。
 

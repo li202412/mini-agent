@@ -52,8 +52,8 @@ make gate   # all of the above in order
 
 ```bash
 uv run mini eval                                 # needs a configured model
-uv run mini eval --save docs/eval-baseline-deepseek-chat.json
-uv run mini eval --compare docs/eval-baseline-deepseek-chat.json
+uv run mini eval --save docs/results/eval-baseline-deepseek-chat.json
+uv run mini eval --compare docs/results/eval-baseline-deepseek-chat.json
 ```
 
 When a task or the loop changes, re-run the real-model eval and update the
