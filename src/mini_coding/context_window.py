@@ -18,7 +18,9 @@ from mini_agent.provider import ModelProvider
 from mini_agent.provider_events import ProviderDone, TextDelta
 from mini_agent.session.memory import (
     SUMMARY_HEADER,
+    is_summary_message,
     preserved_request_from,
+    summary_body,
     summary_message,
 )
 from mini_agent.usage import Usage
@@ -27,12 +29,15 @@ from mini_coding.config import Settings
 SUMMARY_SYSTEM_PROMPT = """\
 You compact a coding-agent conversation so the agent can keep working on the same task with \
 less context. The current user request is preserved verbatim next to your summary, so do not \
-restate it. Write concise bullet points under these headings:
+restate it. If the transcript starts with a "## Previous summary" section, merge it with the \
+newer events into one updated summary, keep the whole summary concise (under 200 words), and \
+merge duplicate bullets. Write bullet points under these headings:
 - Progress: completed steps, files created or changed, commands run and their outcomes
 - Key facts: exact file paths, identifiers, values, formats and constraints that must not be lost
 - Remaining work: every unfinished requirement as an explicit checklist
 Keep exact identifiers, paths, commands, numbers and formatting rules verbatim instead of \
-paraphrasing them. Do not invent details and do not call tools. Output only the summary."""
+paraphrasing them. Drop details that are already superseded. Do not invent details and do not \
+call tools. Output only the summary."""
 
 
 class CompactionError(RuntimeError):
@@ -110,6 +115,40 @@ def _splits_tool_exchange(messages: Sequence[Message], split: int) -> bool:
     return _has_tool_calls(messages[split - 1])
 
 
+def _real_prefix_tokens(messages: Sequence[Message]) -> int:
+    """Tokens of non-summary messages in a compaction prefix."""
+    return sum(
+        estimate_message_tokens(message) for message in messages if not is_summary_message(message)
+    )
+
+
+def plan_compaction(messages: Sequence[Message], keep_tokens: int) -> int | None:
+    """Index where the verbatim tail starts, or ``None`` when nothing can be reclaimed.
+
+    Rewriting a summary-only prefix costs a model call and cannot shrink the
+    history, and folding a tiny exchange into a large summary is also a net
+    loss. The greedy keep tail must therefore leave enough real messages in the
+    prefix (at least an eighth of the keep budget, min 1 token); otherwise the
+    split advances to the next safe boundary that folds
+    more real content into the summary. If no such boundary exists,
+    compaction would make no progress and ``None`` is returned.
+    """
+    split = safe_split_index(messages, keep_tokens)
+    if split <= 0:
+        return None
+    min_reclaim = max(1, keep_tokens // 8)
+    if _real_prefix_tokens(messages[:split]) >= min_reclaim:
+        return split
+    candidate = split
+    while candidate + 1 < len(messages):
+        candidate += 1
+        if _splits_tool_exchange(messages, candidate):
+            continue
+        if _real_prefix_tokens(messages[:candidate]) >= min_reclaim:
+            return candidate
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class ContextAnchor:
     """Provider-reported context size anchored at one assistant message.
@@ -183,6 +222,11 @@ def render_transcript(messages: Sequence[Message]) -> str:
     """
     blocks: list[str] = []
     for message in messages:
+        if is_summary_message(message):
+            body = summary_body(message)
+            if body:
+                blocks.append(f"## Previous summary\n{body}")
+            continue
         if isinstance(message, UserMessage):
             blocks.append(f"## User\n{message.content}")
         elif isinstance(message, AssistantMessage):
@@ -208,7 +252,9 @@ def summary_request(messages: Sequence[Message]) -> list[Message]:
         UserMessage(
             content=(
                 "Summarize this conversation transcript for the agent that will continue "
-                f"the task.\n\n<transcript>\n{transcript}\n</transcript>"
+                "the task. If it starts with a previous summary, merge it with the newer "
+                "events and output only the updated summary."
+                f"\n\n<transcript>\n{transcript}\n</transcript>"
             )
         )
     ]
@@ -283,11 +329,12 @@ async def compact_history(
     """Replace older messages with a model-written summary.
 
     The newest messages (covering ``keep_tokens``) stay verbatim. Returns
-    ``None`` when nothing can be safely compacted.
+    ``None`` when nothing can be safely compacted, including when the only
+    prefix candidate is a previous summary (no progress would be made).
     """
     budget = settings.keep_tokens if keep_tokens is None else keep_tokens
-    split = safe_split_index(messages, budget)
-    if split == 0:
+    split = plan_compaction(messages, budget)
+    if split is None:
         return None
     older = list(messages[:split])
     recent = list(messages[split:])

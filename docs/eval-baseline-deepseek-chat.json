@@ -5,12 +5,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 7456,
-      "output_tokens": 406,
-      "total": 7862
+      "input_tokens": 7451,
+      "output_tokens": 404,
+      "total": 7855
     },
-    "duration_seconds": 3.966,
-    "cost_usd": 0.00246,
+    "duration_seconds": 3.417,
+    "cost_usd": 0.002456,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -37,12 +37,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 8630,
-      "output_tokens": 584,
-      "total": 9214
+      "input_tokens": 8606,
+      "output_tokens": 549,
+      "total": 9155
     },
-    "duration_seconds": 4.76,
-    "cost_usd": 0.002973,
+    "duration_seconds": 3.729,
+    "cost_usd": 0.002928,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -62,14 +62,14 @@
     "task_id": "break-import-cycle",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 5,
     "usage": {
-      "input_tokens": 14138,
-      "output_tokens": 926,
-      "total": 15064
+      "input_tokens": 9145,
+      "output_tokens": 573,
+      "total": 9718
     },
-    "duration_seconds": 8.892,
-    "cost_usd": 0.004836,
+    "duration_seconds": 4.694,
+    "cost_usd": 0.003099,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -89,14 +89,14 @@
     "task_id": "create-config",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 2,
+    "turns": 3,
     "usage": {
-      "input_tokens": 2614,
-      "output_tokens": 98,
-      "total": 2712
+      "input_tokens": 4029,
+      "output_tokens": 143,
+      "total": 4172
     },
-    "duration_seconds": 1.169,
-    "cost_usd": 0.000814,
+    "duration_seconds": 1.368,
+    "cost_usd": 0.001245,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -118,12 +118,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 7275,
-      "output_tokens": 266,
-      "total": 7541
+      "input_tokens": 7548,
+      "output_tokens": 310,
+      "total": 7858
     },
-    "duration_seconds": 3.966,
-    "cost_usd": 0.002257,
+    "duration_seconds": 3.811,
+    "cost_usd": 0.002379,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -148,14 +148,14 @@
     "task_id": "fix-boundary-case",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 5,
     "usage": {
-      "input_tokens": 11817,
-      "output_tokens": 918,
-      "total": 12735
+      "input_tokens": 9717,
+      "output_tokens": 474,
+      "total": 10191
     },
-    "duration_seconds": 8.366,
-    "cost_usd": 0.0042,
+    "duration_seconds": 5.52,
+    "cost_usd": 0.003145,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -175,14 +175,14 @@
     "task_id": "fix-cache-expiry",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 7,
     "usage": {
-      "input_tokens": 11596,
-      "output_tokens": 934,
-      "total": 12530
+      "input_tokens": 16765,
+      "output_tokens": 1479,
+      "total": 18244
     },
-    "duration_seconds": 9.633,
-    "cost_usd": 0.004158,
+    "duration_seconds": 10.968,
+    "cost_usd": 0.006153,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -202,14 +202,14 @@
     "task_id": "fix-config-precedence",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 5,
     "usage": {
-      "input_tokens": 10821,
-      "output_tokens": 1078,
-      "total": 11899
+      "input_tokens": 8404,
+      "output_tokens": 428,
+      "total": 8832
     },
-    "duration_seconds": 7.345,
-    "cost_usd": 0.004107,
+    "duration_seconds": 3.81,
+    "cost_usd": 0.00274,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -229,14 +229,14 @@
     "task_id": "fix-failing-test",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 7,
+    "turns": 8,
     "usage": {
-      "input_tokens": 12387,
-      "output_tokens": 578,
-      "total": 12965
+      "input_tokens": 16043,
+      "output_tokens": 723,
+      "total": 16766
     },
-    "duration_seconds": 6.833,
-    "cost_usd": 0.00398,
+    "duration_seconds": 10.279,
+    "cost_usd": 0.005127,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -258,12 +258,12 @@
     "stop_reason": "completed",
     "turns": 4,
     "usage": {
-      "input_tokens": 5855,
-      "output_tokens": 260,
-      "total": 6115
+      "input_tokens": 5582,
+      "output_tokens": 203,
+      "total": 5785
     },
-    "duration_seconds": 3.13,
-    "cost_usd": 0.001867,
+    "duration_seconds": 2.665,
+    "cost_usd": 0.00173,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -283,14 +283,14 @@
     "task_id": "fix-off-by-one",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 4,
+    "turns": 3,
     "usage": {
-      "input_tokens": 5556,
-      "output_tokens": 222,
-      "total": 5778
+      "input_tokens": 4043,
+      "output_tokens": 153,
+      "total": 4196
     },
-    "duration_seconds": 2.762,
-    "cost_usd": 0.001744,
+    "duration_seconds": 1.343,
+    "cost_usd": 0.00126,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -312,12 +312,12 @@
     "stop_reason": "completed",
     "turns": 5,
     "usage": {
-      "input_tokens": 8050,
-      "output_tokens": 308,
-      "total": 8358
+      "input_tokens": 8065,
+      "output_tokens": 335,
+      "total": 8400
     },
-    "duration_seconds": 4.426,
-    "cost_usd": 0.002512,
+    "duration_seconds": 4.007,
+    "cost_usd": 0.002546,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -337,15 +337,15 @@
     "task_id": "long-session-compaction",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 18,
+    "turns": 19,
     "usage": {
-      "input_tokens": 84340,
-      "output_tokens": 10216,
-      "total": 94556
+      "input_tokens": 65706,
+      "output_tokens": 4794,
+      "total": 70500
     },
-    "duration_seconds": 35.601,
-    "cost_usd": 0.034009,
-    "compactions": 15,
+    "duration_seconds": 22.741,
+    "cost_usd": 0.023014,
+    "compactions": 8,
     "error": null,
     "checks": [
       {
@@ -361,12 +361,12 @@
     "stop_reason": "completed",
     "turns": 3,
     "usage": {
-      "input_tokens": 4332,
-      "output_tokens": 219,
-      "total": 4551
+      "input_tokens": 4346,
+      "output_tokens": 232,
+      "total": 4578
     },
-    "duration_seconds": 3.809,
-    "cost_usd": 0.001411,
+    "duration_seconds": 3.825,
+    "cost_usd": 0.001429,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -381,14 +381,14 @@
     "task_id": "remove-unused-function",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 5,
+    "turns": 6,
     "usage": {
-      "input_tokens": 7922,
-      "output_tokens": 436,
-      "total": 8358
+      "input_tokens": 10512,
+      "output_tokens": 635,
+      "total": 11147
     },
-    "duration_seconds": 4.644,
-    "cost_usd": 0.002619,
+    "duration_seconds": 5.677,
+    "cost_usd": 0.003537,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -413,14 +413,14 @@
     "task_id": "rename-function",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 6,
+    "turns": 5,
     "usage": {
-      "input_tokens": 9444,
-      "output_tokens": 501,
-      "total": 9945
+      "input_tokens": 7616,
+      "output_tokens": 424,
+      "total": 8040
     },
-    "duration_seconds": 4.625,
-    "cost_usd": 0.003101,
+    "duration_seconds": 4.117,
+    "cost_usd": 0.002523,
     "compactions": 0,
     "error": null,
     "checks": [
@@ -450,14 +450,14 @@
     "task_id": "search-and-report",
     "passed": true,
     "stop_reason": "completed",
-    "turns": 4,
+    "turns": 3,
     "usage": {
-      "input_tokens": 5795,
-      "output_tokens": 184,
-      "total": 5979
+      "input_tokens": 4102,
+      "output_tokens": 133,
+      "total": 4235
     },
-    "duration_seconds": 2.189,
-    "cost_usd": 0.001767,
+    "duration_seconds": 2.22,
+    "cost_usd": 0.001254,
     "compactions": 0,
     "error": null,
     "checks": [

@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.10.1 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 mini-agent 0.11.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 核心决策速查（讲解顺序）
 
@@ -14,8 +14,9 @@
 | 6 | 评测集可自证 | 种子必失败、参考解必通过、离线可复现，真实模型基线如实记录波动 | 关键取舍 11、23 | `tests/test_eval_quality.py`、`docs/eval-baseline-deepseek-chat.json` |
 | 10 | 评测即决策证据 | 评测走 `CodingSession`、支持配置变体×重复次数，用均值±方差和成本做结论 | 关键取舍 25 | `scripts/run_ablation.py`、`docs/ablation-deepseek-chat.json`、`docs/ablation-parallel-deepseek.json`、`tests/test_ablation.py` |
 | 11 | 最后一轮收尾 | 最后一轮隐藏工具+收尾提示，把「改对了但收不了尾」变成正常完成；预算压力下 6/16 vs 4/16 | 关键取舍 27 | `docs/specs/0001-final-turn-wrap-up.md`、`docs/ablation-wrapup-stress-deepseek.json`、`tests/test_loop.py` |
-| 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 长会话任务；修复后 5/5 通过（0.10.0 为 2/3），但 4000 窗口下 16.2 次压缩/run、耗时 ×2.4 | 关键取舍 28、29 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/specs/0003-preserve-request-across-compaction.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
-| 13 | 压缩不丢任务约束 | 摘要请求改单条转写消息、压缩消息固定请求原文 + 继续执行指令；5/5 通过，成本 −22%/tokens −39%（代价：小窗压缩 16 次/run） | 关键取舍 29 | `docs/specs/0003-preserve-request-across-compaction.md`、`tests/test_compaction.py` |
+| 12 | 长会话压缩可测 | 任务级 `context_limit`/阈值设置 + 长会话任务；修复后 5/5 通过（0.10.0 为 2/3）；后续由关键取舍 30 把 4k 压缩降到 8.0 次/run | 关键取舍 28、29、30 | `docs/specs/0002-long-session-mid-loop-compaction.md`、`docs/specs/0003-preserve-request-across-compaction.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_eval_quality.py` |
+| 13 | 压缩不丢任务约束 | 摘要请求改单条转写消息、压缩消息固定请求原文 + 继续执行指令；5/5 通过，成本 −22%/tokens −39%（0.10.1 时小窗压缩 16 次/run） | 关键取舍 29 | `docs/specs/0003-preserve-request-across-compaction.md`、`tests/test_compaction.py` |
+| 14 | 压缩只做有进展的压缩 | `plan_compaction` 跳过仅剩摘要或回收 < keep/8 的切分，把更多真实交换折进摘要；4k 压缩 16.2→8.0 次/run（tokens −55%/成本 −46%），8k 3.2 次/run（耗时 1.23×） | 关键取舍 30 | `docs/specs/0004-compaction-progress-and-window.md`、`docs/ablation-long-session-deepseek.json`、`tests/test_compaction.py` |
 | 7 | 执行沙箱后端 | `bash` 抽象成 `ExecBackend`：本地 shell 或一次性 Docker 容器（断网、限额、超时 kill）；默认 local，明确不是完整安全边界 | 关键取舍 24 | `tests/test_sandbox.py`、`src/mini_coding/sandbox.py` |
 | 8 | 锚定核算与溢出自愈 | 用 Provider 上报 usage 锚定上下文、只估算增量；context overflow 强制压缩一次并 `continue_loop()` 重试 | 关键取舍 24 | `tests/test_context_recovery.py` |
 | 9 | 可观测与缓存亲和 | TTFT/总耗时随会话持久化、成本按 `[pricing]` 计算、`prompt_cache_key` 绑定会话 id | 关键取舍 24 | `tests/test_observability.py`、`tests/test_event_contract.py` |
@@ -300,6 +301,14 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - **实测（`docs/ablation-long-session-deepseek.json`，baseline ×5 vs no-compaction ×3）**：baseline **5/5**、19.2 轮、16.2 次压缩、98,851 tokens、36.9s、$0.0352/run；no-compaction 3/3、19.0 轮、162,674 tokens、15.6s、$0.0453/run。17 任务全量 **17/17**、236,162 tokens、116.12s、$0.0788（其中长会话 18 轮、94,556 tokens、35.60s、$0.0340）
 - **如实记录的代价**：通过率修复以严格遵守「一轮一个 part」为代价（19 轮 vs 0.10.0 的 8.3 轮）；`context_limit=4000` 下系统+工具约 1.1k、一个 5KB part 约 1.1k，压缩几乎每轮触发（16.2 次/run），每次摘要都是独立 LLM 请求 → 耗时 ×2.4，成本优势从 0.10.0 的 1/5.1 缩小到 1/1.29（/run）。下一步：滞回、避免反复摘要仅有摘要的前缀、或在 8k 窗口复测
 
+### 30. 压缩进度守卫、上一版摘要合并与 8k 窗口复测（0.11.0）
+
+- **诊断证据**（2027-01-01，deepseek-chat，0.10.1 代码）：4k 长会话一次运行 19 次压缩里有 16 次 `removed=1` —— 待压缩前缀只剩上一条摘要消息；`safe_split_index` 为保住最近工具交换把切分点留在摘要之后，于是每轮都在重写摘要，tokens 出现 `1774→1793`、`1848→1850` 不降反增，摘要从 571 膨胀到 744 tokens，却继续触发压缩。另一些切分只把约 40 tokens 的写交换折进摘要，省 54 tokens 却付出一次完整摘要请求
+- **`plan_compaction`（`mini_coding/context_window.py`）**：先按 `safe_split_index` 取贪心切分；若前缀中非摘要消息 token 少于 `max(1, keep_tokens // 8)`（包括仅剩摘要），就沿下一个安全的工具交换边界右移切分，把更多真实消息折进摘要；找不到安全边界则返回 `None`。`compact_history` 返回 `None`，`CodingSession._can_compact()` 在 `prompt()` 首轮检查、`_before_turn` 与溢出恢复前统一判断，跳过时不再发孤立的 `CompactionStarted` 或摘要请求
+- **上一版摘要渲染**：`mini_agent/session/memory.py` 新增 `is_summary_message` / `summary_body`；`render_transcript` 把摘要消息渲染成 `## Previous summary`（只带摘要正文，不重复 pinned request 与继续指令）；`SUMMARY_SYSTEM_PROMPT` 要求合并上一版摘要、精简到 200 词内、删除过期细节，`summary_request` 同步说明
+- **实测（`docs/ablation-long-session-deepseek.json`，baseline ×5 / wide-context ×5 / no-compaction ×3）**：4k `baseline` **5/5**、19.6 轮、**8.0 次压缩**、73,445 tokens、23.8s、$0.0240/run（对比 0.10.1：16.2 次、98,851 tokens、36.9s、$0.0352/run；对比 no-compaction 161,262 tokens、$0.0447/run 为 tokens −55%、成本 −46%，耗时 1.9×）；8k `wide-context`（`Variant.context_limit=8000`）**5/5**、18.6 轮、3.2 次压缩、103,951 tokens、15.6s、$0.0303/run（对比 no-compaction tokens −36%、成本 −32%、耗时 1.23×）。17 任务全量 **17/17**、209,672 tokens、94.19s、$0.0666（长会话 19 轮、70,500 tokens、22.74s、$0.0230；0.10.1 为 236,162 tokens、116.12s、$0.0788）
+- **权衡与限制**：4k 更省 token/成本但摘要调用仍较多、延迟 1.9×；8k 更快但保留原文更多、token 略高；摘要输出仍约 420–700 tokens（200 词目标未严格达成）；`tests/test_evals.py` 任务级压缩测试改为两次工具调用，以符合「只做有进展压缩」的新语义
+
 ## 错误处理约定
 
 - 工具业务错误（文件不存在、替换不唯一、命令非零退出、超时、MCP 错误）作为 `AgentToolResult(is_error=True)` 回传给模型
@@ -313,7 +322,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 - MCP 只支持 stdio 的 tools 子集：不自动重连、不支持 resources / prompts
 - 会话文件没有跨进程写锁，维持单写者假设；用 `mini sessions --prune` 清理旧文件（含子 Agent 会话）
 - 会话加密、全文搜索与导出尚未提供；计时是请求墙钟时间（TTFT 为流内首个输出到达），不含前端渲染耗时
-- mid-loop 压缩已通过内核 `before_turn` 钩子支持；0.10.1 固定保留当前用户请求原文并把摘要请求改成单条转写消息后，长会话任务通过率从 2/3 升到 5/5，tokens −39%、每 run 成本 −22%，但 `context_limit=4000` 的小窗口使压缩约每轮触发（16.2 次/run），耗时 2.4× → 下一步做滞回/避免反复摘要仅有摘要的前缀/在 8k 窗口复测。并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
+- mid-loop 压缩已通过内核 `before_turn` 钩子支持；0.10.1 固定请求原文并把摘要请求改成单条转写消息后长会话 5/5；0.11.0 的 `plan_compaction` 进度守卫跳过仅剩摘要或回收过小的切分（改为把更多真实交换折进摘要），4k 窗口压缩 16.2→8.0 次/run、tokens −55%/成本 −46%（对比关闭压缩），但延迟仍 1.9×；8k 窗口 3.2 次/run、延迟 1.23×。摘要输出仍约 420–700 tokens（200 词目标未严格达成）；下一步做 Anthropic 原生 Provider。并行工具调用只有在任务能诱发并行调用时才有收益（专项任务 4.29s vs 串行 7.89s），普通任务集里 `sequential-tools` 与 baseline 的差异落在重复噪声内
 - TUI、JSONL RPC 与插件系统是明确非目标，暂不实现
 - 只做 OpenAI 兼容协议，不内置 Anthropic / Gemini 等 Provider 适配
 - token 估算按字符近似（有 Provider usage 锚点时只用于增量），不引入精确 tokenizer；成本按 `[pricing]` 参考单价估算而非账单级精确值

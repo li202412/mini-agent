@@ -50,6 +50,12 @@ def _variant_builders() -> dict[str, Callable[[int], Variant]]:
             context_limit=200,
             repeats=repeats,
         ),
+        "wide-context": lambda repeats: Variant(
+            "wide-context",
+            description="8k context limit (useful with --filter long-session)",
+            context_limit=8000,
+            repeats=repeats,
+        ),
         "no-wrap-up": lambda repeats: Variant(
             "no-wrap-up",
             description="final-turn wrap-up disabled",

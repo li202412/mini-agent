@@ -29,6 +29,27 @@ def summary_message(summary: str, preserved_request: str | None = None) -> UserM
     return UserMessage(content=content)
 
 
+def is_summary_message(message: Message) -> bool:
+    """Whether ``message`` is a compaction summary message."""
+    return isinstance(message, UserMessage) and message.content.startswith(SUMMARY_HEADER)
+
+
+def summary_body(message: Message) -> str | None:
+    """Summary text of a compaction message, without pinned request or notice."""
+    if not is_summary_message(message):
+        return None
+    assert isinstance(message, UserMessage)
+    body = message.content[len(SUMMARY_HEADER) :]
+    marker = body.find(_PRESERVED_REQUEST_MARKER)
+    if marker != -1:
+        body = body[:marker]
+    else:
+        notice = body.find(_CONTINUATION_SEPARATOR)
+        if notice != -1:
+            body = body[:notice]
+    return body.strip()
+
+
 def preserved_request_from(message: Message) -> str | None:
     """Return the verbatim request pinned in a summary message, if any."""
     if not isinstance(message, UserMessage) or not message.content.startswith(SUMMARY_HEADER):

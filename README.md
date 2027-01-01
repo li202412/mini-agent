@@ -15,7 +15,7 @@
 | --- | --- |
 | **513 个测试通过、覆盖率 94.1%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
 | **3 个 OS 上同时跑 Python 3.12 与 3.13**（`test` + `test-py313` 两个 job）全绿 | `.github/workflows/ci.yml` |
-| **17 个真实模型评测任务 + 消融**：长会话压缩修复后 5/5 通过（tokens −39%、每 run 成本 −22%，小窗口下压缩 16 次/run 使耗时 ×2.4）；收尾机制在 3 轮预算压力下 6/16 vs 4/16；并行工具 4.29s vs 串行 7.89s | [`docs/ablation-long-session-deepseek.json`](docs/ablation-long-session-deepseek.json) |
+| **17 个真实模型评测任务 + 消融**：长会话压缩修复后 5/5 通过；压缩进度守卫把 4k 窗口降到 8.0 次压缩/run（tokens −55%、每 run 成本 −46%，耗时 1.9×），8k 窗口仅 3.2 次压缩/run（耗时 1.23×）；收尾机制在 3 轮预算压力下 6/16 vs 4/16；并行工具 4.29s vs 串行 7.89s | [`docs/ablation-long-session-deepseek.json`](docs/ablation-long-session-deepseek.json) |
 | **三层包单向依赖**：`mini_coding → mini_ai → mini_agent`，内核零第三方依赖，AST 测试守护 | `tests/test_architecture.py` |
 | **安全边界有回归测试**：路径穿越 / symlink 逃逸 / 命令策略 / 审计脱敏；可选 Docker 沙箱后端 | `tests/test_path_safety.py`、`src/mini_coding/sandbox.py` |
 
@@ -55,12 +55,12 @@
 - **上下文核算与溢出自愈**：以最近一次成功响应的 `usage.input_tokens` 为锚点，只对之后的消息做字符估算（无有效锚点时回退全量估算）；锚点在模型切换 / 压缩 / 会话切换后失效；Provider 返回 context overflow（HTTP 400/413 + 长度标记）时强制压缩一次并用 `AgentHarness.continue_loop()` 重试同一段历史，不重复插入用户消息
 - **成本、耗时与缓存亲和**：每个响应记录 `ResponseTiming(time_to_first_output_ms, total_duration_ms)` 并随会话 JSONL 持久化；终端显示 `ttft=/speed=/cost=`；`mini eval` 表格 / JSON 带 `cost_usd`；`[pricing."<model>"]` 可覆盖单价，`context_limit` 未配置时取模型目录值；OpenAI 兼容请求携带 `prompt_cache_key`（绑定持久会话 id，压缩摘要与子 Agent 不带）
 - **CLI 体验**：主命令与 `mini eval` 支持 `--config PATH`；`mini doctor [--config] [--cwd] [--json]` 一键检查 Python、配置、API Key、工作区、信任、状态目录与 MCP 配置
-- **上下文压缩**：token 估算触发阈值，旧消息渲染为单条转写消息送摘要（不重放 tool_calls，避免模型继续对话/输出工具标记），摘要消息固定携带当前用户请求原文与继续执行指令；`compaction` 条目记录 `preserved_request`，切分点不拆开 tool_call 与结果，最新消息超预算时仍总结更早消息；长会话任务压缩后 5/5 通过
+- **上下文压缩**：token 估算触发阈值，旧消息渲染为单条转写消息送摘要（不重放 tool_calls，避免模型继续对话/输出工具标记），摘要消息固定携带当前用户请求原文与继续执行指令；`compaction` 条目记录 `preserved_request`，切分点不拆开 tool_call 与结果，最新消息超预算时仍总结更早消息；压缩只做有进展的压缩（`plan_compaction` 跳过仅剩摘要或回收过小的前缀，转为把更多真实交换折进摘要），上一版摘要单独渲染为 `## Previous summary` 并要求合并精简；长会话任务压缩后 5/5 通过
 - **系统提示词确定性拼装**：base → 工作区/平台 → 工具约定 → AGENTS.md → Skills 索引
 - **Skills / 提示模板 / 信任**：`SKILL.md` 与模板 Markdown 发现，模板变量 `$ARGUMENTS` / `$@` / `$1..$9` / `$$`；项目级资源（含 `.mcp.json`）需信任
 - **子 Agent**：`agent` 工具在独立上下文与独立会话文件里运行子任务（`explore` 只读 / `general` 通用），有深度限制，事件转发到父渲染器
 - **MCP stdio 客户端**：标准库 `asyncio` 子进程 + 行分隔 JSON-RPC 2.0，握手、`tools/list`、`tools/call`，单个 Server 失败隔离；配置解析失败有 warning，错误信息附带 stderr 尾部
-- **评测体系**：17 个内置 TOML 任务（10 个核心任务 + 7 个跨文件/行为难题，含长会话 mid-loop 压缩任务），`mini eval` 通过 `CodingSession` 执行（与 CLI 同一套装配、审批、压缩路径），输出 rich 表格或 `--json`（含 tokens、耗时、`cost_usd`），支持 `--save` 基线与 `--compare` 对比；`scripts/run_ablation.py` 跑多配置变体 + 重复次数，给出通过率均值/标准差、成本与失败原因，内置 `no-wrap-up`、`tight-wrap-up`、`tight-no-wrap-up` 等变体；评测集带元测试：种子必失败、参考解必通过（离线 `FakeProvider` 可复现）；仓库附带 17 任务基线、消融、并行、收尾与长会话压缩实测结果，另有手动触发的 `Real-model evals` workflow
+- **评测体系**：17 个内置 TOML 任务（10 个核心任务 + 7 个跨文件/行为难题，含长会话 mid-loop 压缩任务），`mini eval` 通过 `CodingSession` 执行（与 CLI 同一套装配、审批、压缩路径），输出 rich 表格或 `--json`（含 tokens、耗时、`cost_usd`），支持 `--save` 基线与 `--compare` 对比；`scripts/run_ablation.py` 跑多配置变体 + 重复次数，给出通过率均值/标准差、成本与失败原因，内置 `wide-context`、`no-wrap-up`、`tight-wrap-up`、`tight-no-wrap-up` 等变体；评测集带元测试：种子必失败、参考解必通过（离线 `FakeProvider` 可复现）；仓库附带 17 任务基线、消融、并行、收尾与长会话压缩实测结果，另有手动触发的 `Real-model evals` workflow
 - **可测试性**：513 个用例，不访问网络；Provider 用 httpx `MockTransport`，循环用 `FakeProvider`，另有真实 CLI 子进程 E2E（本地 mock SSE Server）、symlink 逃逸回归、上下文恢复、事件契约与消融统计测试；覆盖率门槛 90%，mypy 严格检查 `src` 与 `tests`
 - **工程治理**：`Makefile`（`make gate`）、pre-commit、GitHub Actions CI（`test`：Ubuntu / Windows / macOS × Python 3.12；`test-py313`：三平台 Python 3.13；再加版本一致性 + wheel smoke + actionlint）、Security workflow（bandit / pip-audit / gitleaks）、CODE_OF_CONDUCT / CODEOWNERS、双语文档
 
@@ -458,39 +458,40 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 
 | 任务 | 结果 | 轮数 | tokens | 耗时 | 成本 |
 | --- | --- | --- | --- | --- | --- |
-| `add-function-and-use` | passed | 5 | 7862 | 3.97s | $0.0025 |
-| `add-upper-flag` | passed | 5 | 9214 | 4.76s | $0.0030 |
-| `break-import-cycle` | passed | 6 | 15064 | 8.89s | $0.0048 |
-| `create-config` | passed | 2 | 2712 | 1.17s | $0.0008 |
-| `create-helper-module` | passed | 5 | 7541 | 3.97s | $0.0023 |
-| `fix-boundary-case` | passed | 6 | 12735 | 8.37s | $0.0042 |
-| `fix-cache-expiry` | passed | 6 | 12530 | 9.63s | $0.0042 |
-| `fix-config-precedence` | passed | 6 | 11899 | 7.34s | $0.0041 |
-| `fix-failing-test` | passed | 7 | 12965 | 6.83s | $0.0040 |
-| `fix-import` | passed | 4 | 6115 | 3.13s | $0.0019 |
-| `fix-off-by-one` | passed | 4 | 5778 | 2.76s | $0.0017 |
-| `fix-retry-boundary` | passed | 5 | 8358 | 4.43s | $0.0025 |
-| `long-session-compaction` | passed | 18 | 94556 | 35.60s | $0.0340 |
-| `parallel-independent-checks` | passed | 3 | 4551 | 3.81s | $0.0014 |
-| `remove-unused-function` | passed | 5 | 8358 | 4.64s | $0.0026 |
-| `rename-function` | passed | 6 | 9945 | 4.62s | $0.0031 |
-| `search-and-report` | passed | 4 | 5979 | 2.19s | $0.0018 |
+| `add-function-and-use` | passed | 5 | 7855 | 3.42s | $0.0025 |
+| `add-upper-flag` | passed | 5 | 9155 | 3.73s | $0.0029 |
+| `break-import-cycle` | passed | 5 | 9718 | 4.69s | $0.0031 |
+| `create-config` | passed | 3 | 4172 | 1.37s | $0.0012 |
+| `create-helper-module` | passed | 5 | 7858 | 3.81s | $0.0024 |
+| `fix-boundary-case` | passed | 5 | 10191 | 5.52s | $0.0031 |
+| `fix-cache-expiry` | passed | 7 | 18244 | 10.97s | $0.0062 |
+| `fix-config-precedence` | passed | 5 | 8832 | 3.81s | $0.0027 |
+| `fix-failing-test` | passed | 8 | 16766 | 10.28s | $0.0051 |
+| `fix-import` | passed | 4 | 5785 | 2.67s | $0.0017 |
+| `fix-off-by-one` | passed | 3 | 4196 | 1.34s | $0.0013 |
+| `fix-retry-boundary` | passed | 5 | 8400 | 4.01s | $0.0025 |
+| `long-session-compaction` | passed | 19 | 70500 | 22.74s | $0.0230 |
+| `parallel-independent-checks` | passed | 3 | 4578 | 3.83s | $0.0014 |
+| `remove-unused-function` | passed | 6 | 11147 | 5.68s | $0.0035 |
+| `rename-function` | passed | 5 | 8040 | 4.12s | $0.0025 |
+| `search-and-report` | passed | 3 | 4235 | 2.22s | $0.0013 |
 
-**17/17 passed**，总计 236162 tokens、116.12s、**$0.0788**。其中 `long-session-compaction` 18 轮、94556 tokens、35.60s、$0.0340；其余 16 个任务合计 141606 tokens、80.52s、$0.0448，与 0.10.0 的 16 任务基线基本一致。0.10.0 该任务曾出现压缩后 6 轮提前收尾（16/17），修复见下节。
+**17/17 passed**，总计 209672 tokens、94.19s、**$0.0666**（0.10.1 为 236162 tokens、116.12s、$0.0788）。其中 `long-session-compaction` 19 轮、70500 tokens、22.74s、$0.0230（0.10.1 为 18 轮、94556 tokens、35.60s、$0.0340）；其余 16 个任务合计 139172 tokens、71.45s、$0.0436，与 0.10.1 的其余 16 任务（141606 tokens、80.52s、$0.0448）持平略优（运行间波动）。0.10.0 该任务曾出现压缩后 6 轮提前收尾（16/17），修复见 0003 与下节。
 
 ### 长会话 mid-loop 压缩专项
 
-`long-session-compaction` 在任务级 `context_limit=4000`、**默认阈值 0.8** 下运行，`baseline` 5 次重复、`no-compaction` 3 次重复（`--filter long-session --variants "baseline:5,no-compaction:3"`，结果见 `docs/ablation-long-session-deepseek.json`，规格见 [`docs/specs/0003-preserve-request-across-compaction.md`](docs/specs/0003-preserve-request-across-compaction.md)、[`0002`](docs/specs/0002-long-session-mid-loop-compaction.md)）：
+`long-session-compaction` 在任务级 `context_limit=4000`、**默认阈值 0.8** 下运行；`baseline` 5 次、`wide-context`（`context_limit=8000`）5 次、`no-compaction` 3 次（`--filter long-session --variants "baseline:5,wide-context:5,no-compaction:3"`，结果见 `docs/ablation-long-session-deepseek.json`，规格见 [`0004`](docs/specs/0004-compaction-progress-and-window.md)、[`0003`](docs/specs/0003-preserve-request-across-compaction.md)、[`0002`](docs/specs/0002-long-session-mid-loop-compaction.md)）：
 
 | 变体 | 通过 | 平均轮数 | 平均压缩次数 | 平均 tokens | 平均耗时 | 每 run 成本 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `baseline`（mid-loop 压缩开启，5 次） | **5/5** | 19.2 | 16.2 | **98851** | 36.9s | **$0.0352** |
-| `no-compaction`（关闭压缩，3 次） | 3/3 | 19.0 | 0.0 | **162674** | 15.6s | **$0.0453** |
+| `baseline`（4k 窗口，5 次） | **5/5** | 19.6 | **8.0** | **73445** | 23.8s | **$0.0240** |
+| `wide-context`（8k 窗口，5 次） | **5/5** | 18.6 | **3.2** | **103951** | 15.6s | **$0.0303** |
+| `no-compaction`（关闭压缩，3 次） | 3/3 | 19.0 | 0.0 | **161262** | 12.6s | **$0.0447** |
 
-- **修复的是「压缩后提前收尾」**：0.10.0 时 baseline 2/3、且 2027-01-01 复测原始行为 0/8 次通过；现在 5/5 通过，模型真正按「一轮读一个 part」完成任务（19 轮，0.10.0 的 8.3 轮是不可能完成 8 读 8 写的）。
-- **三项修复**（详见 spec 0003）：摘要请求改为单条转写消息渲染（原先重放 tool_calls 会让模型继续对话并把 `<｜｜DSML｜｜ calls>` 标记当文本吐出来污染摘要）；压缩消息固定保留当前用户请求原文；追加明确的继续执行指令（`do not stop to report progress while work remains`）。
-- **收益仍有，但如实记录代价与变化**：tokens 降到约 1/1.65、每 run 成本降到约 1/1.29；但 `context_limit=4000` 下系统+工具约 1.1k tokens、一个 5KB part 约 1.1k tokens，压缩几乎每轮触发（16.2 次/run），每次摘要都是一次独立 LLM 请求，耗时变成 2.4×（36.9s vs 15.6s）。0.10.0 的「tokens 1/5.6、成本 1/5.1」建立在压缩后模型 8 轮就结束的失真运行上，不再是当前结论。
-- **下一步**：为小窗口压缩加滞回 / 避免反复摘要仅有摘要的前缀 / 在更接近真实比例的窗口（如 8k）复测，以夺回耗时与成本优势。
+- **0.10.1 的 16.2 次压缩/run 多数在空转**：诊断显示一次 19 次压缩里 16 次 `removed=1` —— 待压缩前缀只剩上一条摘要消息，`safe_split_index` 为保住最近工具交换把切分点留在摘要后，结果每轮都在重写摘要，tokens 出现 `1774→1793` 不降反增，摘要从 571 膨胀到 744 tokens，却继续触发压缩；另有切分只回收约 40 tokens 的小交换却付出一次完整摘要请求。
+- **三项改动**（详见 spec 0004）：① `plan_compaction` 要求前缀含真实内容且可回收 token ≥ `max(1, keep_tokens // 8)`，否则把切分点右移到下一个安全工具交换边界、把更多真实交换折进摘要，找不到边界就返回 `None`（不做无进展压缩）；② `render_transcript` 把上一版摘要渲染成 `## Previous summary`（不重复 pinned request 与继续指令），摘要提示要求合并上一版摘要、精简到 200 词内并丢弃过期细节；③ `CodingSession._can_compact()` 在首轮、mid-loop 与溢出恢复前统一判断，跳过时不再发孤立的 `CompactionStarted` / 摘要请求。
+- **收益与代价（如实记录）**：4k baseline 5/5，压缩 8.0 次/run（−51%），tokens 73445（对比 0.10.1 −26%；对比关闭压缩 −55%），每 run $0.0240（对比关闭压缩 −46%），耗时 23.8s（仍为关闭压缩的 1.9×，每次摘要仍是独立 LLM 请求）。8k `wide-context` 5/5，3.2 次压缩/run，tokens 103951（对比关闭压缩 −36%），$0.0303/run（−32%），耗时 15.6s（仅 1.23×）：窗口接近真实比例时重新拿回成本/时间优势；4k 更省 token/成本但延迟更高，8k 更快但保留更多原文。
+- **仍已知的限制**：摘要输出实测仍约 420–700 tokens（200 词目标未严格达成）；4k 小窗口下压缩仍较频繁。下一步进入 Anthropic 原生 Provider。0.10.0/0.10.1 的旧长会话数字已被本次结果取代。
 
 ### 消融与稳定性实测
 
@@ -536,7 +537,7 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
   uv run python scripts/run_ablation.py --filter parallel --variants "baseline:3,sequential-tools:3" --concurrency 2
   uv run python scripts/run_ablation.py --variants "baseline:3,no-wrap-up" --concurrency 4
   uv run python scripts/run_ablation.py --variants "tight-wrap-up,tight-no-wrap-up" --concurrency 4
-  uv run python scripts/run_ablation.py --filter long-session --variants "baseline:3,no-compaction:3" --concurrency 2
+  uv run python scripts/run_ablation.py --filter long-session --variants "baseline:5,wide-context:5,no-compaction:3" --concurrency 3
   ```
   也可在 Actions 手动触发 `Real-model evals` workflow（`mode=eval|ablation`，需 `DEEPSEEK_API_KEY` secret，缺失时自动跳过）。
 
@@ -638,12 +639,12 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 
 ## 发布
 
-仓库地址：<https://github.com/li202412/mini-agent>。`0.10.0` 已随 tag `v0.10.0` / GitHub Release 发布；`0.10.1`（压缩保留当前请求原文、转写式摘要请求、长会话压缩 5/5 通过）已随 tag `v0.10.1` 发布，PyPI 仍待 trusted publisher 配置。后续发布手动步骤：
+仓库地址：<https://github.com/li202412/mini-agent>。`0.10.0` 已随 tag `v0.10.0` / GitHub Release 发布；`0.10.1`（压缩保留当前请求原文、转写式摘要请求）随 tag `v0.10.1` 发布；`0.11.0`（压缩进度守卫、上一版摘要合并与 8k 窗口复测）已随 tag `v0.11.0` 发布，PyPI 仍待 trusted publisher 配置。后续发布手动步骤：
 
 1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件（CI 会校验两者一致）。
 2. 更新 `CHANGELOG.md`，提交变更。
 3. 在 PyPI 配置 trusted publishing：owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`。
-4. 打 tag 并推送：`git tag v0.10.1 && git push origin v0.10.1`。
+4. 打 tag 并推送：`git tag v0.11.0 && git push origin v0.11.0`。
 5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，会先校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）三者一致，再构建并通过 PyPI trusted publishing 发布。
 6. 发布完成后验证 `uv tool install mini-agent` 与 `mini --version`。
 
@@ -680,7 +681,7 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 - [x] 最后一轮收尾（final-turn wrap-up）：内核 `wrap_up_final_turn` 选项 + 3 轮预算压力消融（6/16 vs 4/16，消除全部 `max_turns` 失败），规格见 `docs/specs/0001-final-turn-wrap-up.md`（已随 0.10.0 发布）
 - [x] 0.10.0 已发布：最后一轮收尾、长会话 mid-loop 压缩任务与任务级压缩设置、`compactions` 指标
 - [x] 0.10.1 已发布：压缩消息固定保留当前用户请求原文 + 继续执行指令、摘要请求改为单条转写消息（修复压缩后提前收尾/格式漂移与 DSML 摘要污染），长会话任务 5/5 通过，规格见 `docs/specs/0003-preserve-request-across-compaction.md`
-- [ ] 小窗口压缩抖动优化：滞回 / 避免反复摘要仅有摘要的前缀 / 在 8k 窗口复测，降低 16 次/run 摘要调用的耗时与成本
+- [x] 0.11.0 已发布：压缩进度守卫（跳过仅剩摘要/回收过小的切分，把更多真实交换折进摘要）+ 上一版摘要合并精简 + 8k 窗口复测；长会话 4k 5/5、8.0 次压缩/run（tokens −55%、成本 −46%，耗时 1.9×），8k 3.2 次压缩/run（耗时 1.23×），规格见 `docs/specs/0004-compaction-progress-and-window.md`
 - [ ] 若继续演进：Anthropic 原生 Provider、PyPI 首发
 - [ ] TUI / JSONL RPC / 插件系统（明确非目标，按需再评估）
 
@@ -757,7 +758,8 @@ mini-agent/
 │   ├── ablation-long-session-deepseek.json # 长会话 mid-loop 压缩消融（baseline vs no-compaction）
 │   ├── specs/0001-final-turn-wrap-up.md  # 收尾机制规格（问题→方案→验证）
 │   ├── specs/0002-long-session-mid-loop-compaction.md # 长会话压缩任务规格与结果
-│   └── specs/0003-preserve-request-across-compaction.md # 压缩保留请求原文/转写摘要规格与复测
+│   ├── specs/0003-preserve-request-across-compaction.md # 压缩保留请求原文/转写摘要规格与复测
+│   └── specs/0004-compaction-progress-and-window.md # 压缩进度守卫与 8k 窗口复测规格
 ├── .github/
 │   ├── CODEOWNERS
 │   ├── ISSUE_TEMPLATE/        # bug_report.yml / feature_request.yml

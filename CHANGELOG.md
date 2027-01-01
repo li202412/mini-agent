@@ -5,6 +5,24 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.0] - 2027-01-01
+
+### Added
+
+- `plan_compaction` (`mini_coding/context_window.py`) and `CodingSession._can_compact()`: compaction now only runs when it can reclaim meaningful content. Prefixes that contain only a previous summary, or less than `max(1, keep_tokens // 8)` of non-summary tokens, advance the split to the next safe tool-exchange boundary so more real messages are folded into the summary; when no such boundary exists compaction is skipped entirely, without emitting an orphan `CompactionStarted` or sending a summary request.
+- `is_summary_message` / `summary_body` in `mini_agent/session/memory.py`; `render_transcript` renders a previous summary as a `## Previous summary` section without duplicating the pinned request or continuation notice; `SUMMARY_SYSTEM_PROMPT` and `summary_request` ask the summarizer to merge the previous summary with newer events and stay concise.
+- `wide-context` ablation variant (`context_limit=8000`, intended for `--filter long-session`) in `scripts/run_ablation.py`.
+- Spec `docs/specs/0004-compaction-progress-and-window.md`; new tests for compaction planning/progress thresholds, summary-only prefixes, transcript rendering and the session skip path (520 tests, 94.08% coverage).
+
+### Fixed
+
+- Compaction no longer re-summarizes a summary-only prefix (previously 16 of 19 compactions in a 4k long-session run rewrote the same summary, occasionally growing tokens and the summary itself) and no longer triggers on exchanges that reclaim less than an eighth of the keep budget at the cost of a full summary request.
+
+### Changed
+
+- Long-session ablation (`docs/ablation-long-session-deepseek.json`: baseline ×5 at 4k, wide-context ×5 at 8k, no-compaction ×3): baseline **5/5**, 19.6 turns, **8.0 compactions/run** (was 16.2), 73,445 tokens (was 98,851), 23.8s (was 36.9s), $0.0240/run (was $0.0352); wide-context **5/5**, 3.2 compactions/run, 103,951 tokens, 15.6s, $0.0303/run; no-compaction 3/3, 161,262 tokens, 12.6s, $0.0447/run. Against no-compaction, 4k saves 55% tokens / 46% cost at 1.9× time and 8k saves 36% tokens / 32% cost at 1.23× time.
+- 17-task real-model baseline regenerated (`docs/eval-baseline-deepseek-chat.json`): **17/17**, 209,672 tokens, 94.19s, $0.0666 (long-session 19 turns, 70,500 tokens, 22.74s, $0.0230); the 0.10.1 figures (236,162 tokens, 116.12s, $0.0788) are superseded.
+
 ## [0.10.1] - 2027-01-01
 
 ### Added

@@ -15,11 +15,34 @@
       1.0
     ],
     "pass_rate_std": 0.0,
-    "mean_turns": 19.2,
-    "mean_tokens": 98850.6,
-    "mean_duration_seconds": 36.944,
-    "mean_compactions": 16.2,
-    "total_cost_usd": 0.175785,
+    "mean_turns": 19.6,
+    "mean_tokens": 73445.4,
+    "mean_duration_seconds": 23.773,
+    "mean_compactions": 8.0,
+    "total_cost_usd": 0.119954,
+    "failures": []
+  },
+  {
+    "variant": "wide-context",
+    "description": "8k context limit (useful with --filter long-session)",
+    "task_count": 1,
+    "repeats": 5,
+    "runs": 5,
+    "passed": 5,
+    "pass_rate": 1.0,
+    "repeat_pass_rates": [
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0
+    ],
+    "pass_rate_std": 0.0,
+    "mean_turns": 18.6,
+    "mean_tokens": 103950.6,
+    "mean_duration_seconds": 15.569,
+    "mean_compactions": 3.2,
+    "total_cost_usd": 0.151266,
     "failures": []
   },
   {
@@ -37,10 +60,10 @@
     ],
     "pass_rate_std": 0.0,
     "mean_turns": 19.0,
-    "mean_tokens": 162674.0,
-    "mean_duration_seconds": 15.618,
+    "mean_tokens": 161262.33,
+    "mean_duration_seconds": 12.614,
     "mean_compactions": 0.0,
-    "total_cost_usd": 0.135877,
+    "total_cost_usd": 0.13424,
     "failures": []
   }
 ]
