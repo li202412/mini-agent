@@ -52,7 +52,7 @@ jobs:
       - name: Wheel smoke
         shell: bash
         run: |
-          wheel=$(find dist -maxdepth 1 -name 'mini_agent-*.whl' | head -n 1)
+          wheel=$(find dist -maxdepth 1 -name 'minicoding-*.whl' | head -n 1)
           uv run --isolated --no-project --with "$wheel" mini --version
 
   test-py313:
