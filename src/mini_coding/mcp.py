@@ -157,7 +157,7 @@ class McpClient:
             {
                 "protocolVersion": MCP_PROTOCOL_VERSION,
                 "capabilities": {},
-                "clientInfo": {"name": "mini-agent", "version": __version__},
+                "clientInfo": {"name": "minicoding", "version": __version__},
             },
         )
         await self.notify("notifications/initialized", {})

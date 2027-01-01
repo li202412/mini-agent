@@ -1,4 +1,4 @@
-"""Filesystem locations for mini-agent's user-level state."""
+"""Filesystem locations for minicoding's user-level state."""
 
 from __future__ import annotations
 
@@ -10,7 +10,7 @@ from pathlib import Path
 from uuid import uuid4
 
 MINI_HOME_ENV = "MINI_HOME"
-DEFAULT_HOME_NAME = ".mini-agent"
+DEFAULT_HOME_NAME = ".minicoding"
 
 
 def mini_home() -> Path:

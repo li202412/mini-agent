@@ -174,7 +174,7 @@ async def run_eval(
 def render_report(results: Sequence[EvalResult], console: Console | None = None) -> None:
     """Print a rich table of task results followed by an aggregate summary."""
     target = console or Console()
-    table = Table(title="mini-agent evals")
+    table = Table(title="minicoding evals")
     table.add_column("task")
     table.add_column("status")
     table.add_column("turns", justify="right")
@@ -397,7 +397,7 @@ def render_comparison(
 ) -> None:
     """Print a rich table comparing current results against a saved baseline."""
     target = console or Console()
-    table = Table(title="mini-agent eval comparison")
+    table = Table(title="minicoding eval comparison")
     table.add_column("task")
     table.add_column("baseline")
     table.add_column("current")
@@ -530,7 +530,7 @@ def _describe_check(check: EvalCheck) -> str:
 
 
 def _resolve_python_command(command: str) -> str:
-    """Run ``python`` checks with the interpreter hosting mini-agent."""
+    """Run ``python`` checks with the interpreter hosting minicoding."""
     if command == "python":
         return f'"{sys.executable}"'
     if command.startswith("python "):

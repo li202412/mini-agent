@@ -3,8 +3,8 @@ requires = ["hatchling>=1.26"]
 build-backend = "hatchling.build"
 
 [project]
-name = "mini-agent"
-version = "0.12.1"
+name = "minicoding"
+version = "0.12.2"
 description = "A small, readable coding agent with a zero-dependency kernel, provider layer, and CLI."
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -26,13 +26,13 @@ dependencies = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/li202412/mini-agent"
-Repository = "https://github.com/li202412/mini-agent"
-Issues = "https://github.com/li202412/mini-agent/issues"
+Homepage = "https://github.com/li202412/minicoding"
+Repository = "https://github.com/li202412/minicoding"
+Issues = "https://github.com/li202412/minicoding/issues"
 
 [project.scripts]
 mini = "mini_coding.cli:main"
-mini-agent = "mini_coding.cli:main"
+minicoding = "mini_coding.cli:main"
 
 [dependency-groups]
 dev = [

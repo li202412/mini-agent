@@ -1,4 +1,4 @@
-"""mini-ai: OpenAI-compatible and Anthropic model adapters for the mini-agent kernel."""
+"""mini-ai: OpenAI-compatible and Anthropic model adapters for the minicoding kernel."""
 
 from mini_ai.anthropic import AnthropicProvider
 from mini_ai.errors import ProviderError

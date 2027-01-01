@@ -662,4 +662,4 @@ def test_version_flag(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as exc:
         main(["--version"])
     assert exc.value.code == 0
-    assert "mini-agent" in capsys.readouterr().out
+    assert "minicoding" in capsys.readouterr().out

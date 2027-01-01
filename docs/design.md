@@ -1,6 +1,6 @@
 # 设计说明
 
-这份文档记录 mini-agent 0.12.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
+这份文档记录 minicoding 0.12.0 的目标、模块边界和关键取舍，方便在面试或 code review 时讲清楚“为什么这么做”。
 
 ## 核心决策速查（讲解顺序）
 
@@ -122,7 +122,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 `build_system_prompt` 确定性拼装：base → Workspace/Platform/Shell → 工具约定 → AGENTS.md → Available skills → extra，空段落跳过。`Shell` 行来自 `tools.resolve_shell()`，Windows PowerShell 下额外注入语法提示（用 `;` 代替 `&&`）。
 
-用户级资源（`~/.mini-agent/AGENTS.md`、`skills/`、`prompts/`、`mcp.json`、`config.toml`）始终加载；项目级资源（`<workspace>/AGENTS.md`、`skills/`、`prompts/`、`.mcp.json`）只有工作区在 `trust.json` 中才加载。交互式启动发现项目资源且未信任时询问一次；非交互默认忽略并提示。trust 只是读取提示词/配置的授权，不是沙箱。
+用户级资源（`~/.minicoding/AGENTS.md`、`skills/`、`prompts/`、`mcp.json`、`config.toml`）始终加载；项目级资源（`<workspace>/AGENTS.md`、`skills/`、`prompts/`、`.mcp.json`）只有工作区在 `trust.json` 中才加载。交互式启动发现项目资源且未信任时询问一次；非交互默认忽略并提示。trust 只是读取提示词/配置的授权，不是沙箱。
 
 ### 9. 子 Agent 隔离与授权边界
 
@@ -137,7 +137,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 不引入官方 SDK，用标准库 `asyncio.create_subprocess_exec` + 行分隔 JSON-RPC 2.0 实现最小可用子集：`initialize` → `notifications/initialized` → `tools/list` → `tools/call`。客户端用递增 id 与 `pending` future 关联响应，忽略无 id 通知；超时、进程退出、协议错误都转成 `McpError`。工具命名为 `mcp__<server>__<tool>`，渲染器缩短为 `mcp:server:tool`。单个 Server 启动失败只记录 warning 并跳过；关闭统一 `terminate` → 超时 `kill`（Windows 兼容）。
 
-配置来源统一为三处合并（同名后者覆盖）：`~/.mini-agent/mcp.json` → `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]` → 信任后的 `<workspace>/.mcp.json`。`McpServerConfig.timeout_seconds` 默认 30 秒，`McpClient` 用它作为单次 JSON-RPC 请求超时。
+配置来源统一为三处合并（同名后者覆盖）：`~/.minicoding/mcp.json` → `~/.minicoding/config.toml` 的 `[mcp_servers.<name>]` → 信任后的 `<workspace>/.mcp.json`。`McpServerConfig.timeout_seconds` 默认 30 秒，`McpClient` 用它作为单次 JSON-RPC 请求超时。
 
 ### 11. 评测设计
 
@@ -168,7 +168,7 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 
 - `config_file.py` 负责读取与校验 `$MINI_HOME/config.toml`：未知顶层 key、TOML 语法错误、类型错误、数值范围、`approval` 枚举、`mcp_servers.<name>` 的 `command` / `args` / `env` / `timeout_seconds` 都在加载时抛出 `ConfigError`（`config.py` 重导出）
 - `load_settings` 解析顺序统一为：显式参数（CLI）> 环境变量 > `config.toml` > 内置默认；`compaction_enabled` / `agents_md_enabled` 改为 `bool | None`，CLI 仅在显式指定 `--no-*` 时传 `False`，否则让配置文件生效
-- 测试通过 `tests/conftest.py` 的 autouse fixture 设置临时 `MINI_HOME`，避免本机 `~/.mini-agent` 的 `config.toml` / `mcp.json` / 会话 / 信任污染用例
+- 测试通过 `tests/conftest.py` 的 autouse fixture 设置临时 `MINI_HOME`，避免本机 `~/.minicoding` 的 `config.toml` / `mcp.json` / 会话 / 信任污染用例
 
 ### 16. Windows shell 兼容
 
@@ -346,4 +346,4 @@ token 估算、阈值、摘要提示词、`compact_history` 在 `mini_coding/con
 2. **评测扩展**：批量对比不同模型 / 提示词 / 压缩策略，并沉淀真实模型基线
 3. **MCP 扩展**：resources / prompts 能力、按 Server 的并发与重试策略
 4. **配置增强**：项目级配置、配置热重载与 `mini config` 校验命令
-5. **发布**：仓库已发布到 <https://github.com/li202412/mini-agent>；在 PyPI 配置 trusted publishing（owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`）并设置仓库变量 `PYPI_PUBLISH_ENABLED=true` 后，打 tag 并创建 GitHub Release 即可通过 `publish.yml` 发版（未设置时只构建并上传 Release assets，PyPI 步骤跳过）
+5. **发布**：仓库已发布到 <https://github.com/li202412/minicoding>；在 PyPI 配置 trusted publishing（owner `li202412`、repo `minicoding`、workflow `publish.yml`、environment `pypi`）并设置仓库变量 `PYPI_PUBLISH_ENABLED=true` 后，打 tag 并创建 GitHub Release 即可通过 `publish.yml` 发版（未设置时只构建并上传 Release assets，PyPI 步骤跳过）

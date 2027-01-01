@@ -1,9 +1,9 @@
-# mini-agent
+# minicoding
 
 [English](README.en.md) | 简体中文
 
-[![CI](https://github.com/li202412/mini-agent/actions/workflows/ci.yml/badge.svg)](https://github.com/li202412/mini-agent/actions/workflows/ci.yml)
-[![Security](https://github.com/li202412/mini-agent/actions/workflows/security.yml/badge.svg)](https://github.com/li202412/mini-agent/actions/workflows/security.yml)
+[![CI](https://github.com/li202412/minicoding/actions/workflows/ci.yml/badge.svg)](https://github.com/li202412/minicoding/actions/workflows/ci.yml)
+[![Security](https://github.com/li202412/minicoding/actions/workflows/security.yml/badge.svg)](https://github.com/li202412/minicoding/actions/workflows/security.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)](#开发)
 [![mypy](https://img.shields.io/badge/mypy-strict-2a6db2.svg)](#开发)
 [![coverage](https://img.shields.io/badge/coverage-94.1%25-brightgreen.svg)](#开发)
@@ -19,7 +19,7 @@
 | **三层包单向依赖**：`mini_coding → mini_ai → mini_agent`，内核零第三方依赖，AST 测试守护 | `tests/test_architecture.py` |
 | **安全边界有回归测试**：路径穿越 / symlink 逃逸 / 命令策略 / 审计脱敏；可选 Docker 沙箱后端 | `tests/test_path_safety.py`、`src/mini_coding/sandbox.py` |
 
-![mini-agent 终端演示](docs/demo.svg)
+![minicoding 终端演示](docs/demo.svg)
 
 <sub>演示由 `uv run python scripts/render_demo.py` 驱动真实 CLI + 本地 mock 模型生成，无网络访问。</sub>
 
@@ -44,11 +44,11 @@
 - **AgentHarness**：唯一状态持有者（消息、steering / follow_up 队列、取消令牌、事件订阅、历史修复），`prompt()` 是异步生成器
 - **并行工具调用**：同一轮多个 `tool_call` 审批按顺序串行、工具并发执行，结果与 `ToolFinished` 严格按原始调用顺序回填；`--no-parallel-tools` 或 `MINI_PARALLEL_TOOLS=0` 可关闭
 - **REPL 运行期 steering 与 `/cancel`**：交互式终端运行中输入普通文本注入 steering，输入 `/cancel` 取消当前运行；非 TTY 自动关闭并发读取，保持单次执行行为
-- **REPL 多行输入与历史**：行尾反斜杠 `\` 续行；历史持久化到 `~/.mini-agent/history.jsonl`，`/history [count]` 查看，readline 可用时同步到上下键历史
+- **REPL 多行输入与历史**：行尾反斜杠 `\` 续行；历史持久化到 `~/.minicoding/history.jsonl`，`/history [count]` 查看，readline 可用时同步到上下键历史
 - **可靠性与用量**：Provider 错误分类（`status` / `retryable` / `retry_after`）、可取消的指数退避重试、逐轮与累计 token usage；复用单个 `httpx.AsyncClient`，支持可配置 `request_timeout`；流内 `error` 字段与 `finish_reason=length` 截断会显式暴露
 - **6 个内置工具 + 子 Agent + MCP**：`read` / `write` / `edit` / `bash` / `glob` / `grep`（`grep` 支持 `glob` 过滤），`agent` 子 Agent 工具，以及任意 MCP stdio Server 的工具（`mcp__<server>__<tool>`）
 - **审批模式**：`ask` / `auto` / `readonly`，写文件与编辑带 unified diff 预览；`a` 对 `bash` 只记住当前命令，其他工具记住工具名
-- **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.mini-agent/audit.jsonl`（含 `call_id` / `session_id`、脱敏、5MB 轮转保留 `.1`–`.3` 三份备份、`0o600` 权限）
+- **命令策略与审计日志**：`config.toml [policy]` 支持 `deny_commands` / `allow_commands` 正则；拒绝规则在所有模式（含 `--yolo`）生效，白名单仅在 `ask` 模式免确认；每次工具决策追加到 `~/.minicoding/audit.jsonl`（含 `call_id` / `session_id`、脱敏、5MB 轮转保留 `.1`–`.3` 三份备份、`0o600` 权限）
 - **会话树 v2**：每条 entry 都有 `id/parent_id`，支持 `/tree`、`/fork`、`/label`、压缩条目与模型切换条目；v1 会话加载时自动迁移；`mini sessions --prune [--keep N]` 清理旧会话（同时清理 `sessions/subagents/` 子 Agent 会话）
 - **健壮性与安全边界**：`bash` 支持本地 shell 与 Docker 沙箱两种执行后端；`write` / `edit` / 历史 / eval 保存 / 会话 header 全部原子写；错误信息与审计日志统一脱敏（`mini_ai.redact`，不全局改写模型输出与工具正文）；`read` / `write` / `edit` / `glob` / `grep` 一律拒绝解析后落到工作区外的路径（含 symlink 逃逸）；`read` 流式检测全文件 NUL；MCP 工具输出上限 20000 字符（保留头尾）；REPL 历史额外限制 256KB；POSIX 下 `config.toml` 权限过宽时打印 `chmod 600` 警告；端点拒绝 `stream_options` 时自动降级重试一次
 - **可选 Docker 沙箱执行**：`sandbox = "docker"`（或 `--sandbox docker` / `MINI_SANDBOX=docker`）时 `bash` 在一次性容器中运行：`--rm --network none --memory 512m --cpus 1 --pids-limit 256 --security-opt no-new-privileges`，仅工作区挂载到 `/workspace`；超时/取消执行 `docker kill`；默认 `local` 本地 shell；子 Agent 继承设置；`mini doctor` 检查 docker 可用性；明确声明「降低爆炸半径，不是完整安全边界」
@@ -106,8 +106,8 @@
 # 开发安装（克隆仓库后）
 uv sync
 
-# 命令行全局安装（PyPI 发布前：从 GitHub 安装；发布后可改用 uv tool install mini-agent）
-uv tool install git+https://github.com/li202412/mini-agent.git
+# 命令行全局安装（PyPI 发布前：从 GitHub 安装；发布后可改用 uv tool install minicoding）
+uv tool install git+https://github.com/li202412/minicoding.git
 ```
 
 ```bash
@@ -125,7 +125,7 @@ uv run mini --yolo --cwd . "修复 math_utils.py 的 off-by-one"
 
 # 继续最近一次会话 / 指定会话文件
 uv run mini --continue
-uv run mini --session .mini-agent/demo.jsonl "继续刚才的任务"
+uv run mini --session .minicoding/demo.jsonl "继续刚才的任务"
 
 # 只读模式：只允许 read / glob / grep
 uv run mini --readonly "梳理一下项目结构"
@@ -170,15 +170,15 @@ uv run mini --provider anthropic --base-url https://api.deepseek.com/anthropic -
 | `MINI_APPROVAL` | 审批模式：`ask` / `auto` / `readonly` | `ask` |
 | `MINI_PARALLEL_TOOLS` | 并行工具调用开关：`0/false/off/no` 关闭，`1/true/on/yes` 开启 | 开启 |
 | `MINI_REQUEST_TIMEOUT` | 单次模型请求超时（秒，正数） | `120` |
-| `MINI_HOME` | 用户级状态目录（配置、会话、信任、Skills 等） | `~/.mini-agent` |
+| `MINI_HOME` | 用户级状态目录（配置、会话、信任、Skills 等） | `~/.minicoding` |
 | `MINI_SANDBOX` | `bash` 执行后端：`local` 或 `docker`（对应 `--sandbox`、`config.toml` 的 `sandbox`） | `local` |
 
-### 配置文件 `~/.mini-agent/config.toml`
+### 配置文件 `~/.minicoding/config.toml`
 
 `config.toml` 是统一的用户级配置入口（也支持 `MINI_HOME` 重定向）：
 
 ```toml
-# ~/.mini-agent/config.toml
+# ~/.minicoding/config.toml
 api_key = "sk-..."
 base_url = "https://api.deepseek.com/v1"
 model = "deepseek-chat"
@@ -254,7 +254,7 @@ timeout_seconds = 30
 
 交互式 REPL 运行期间（TTY）可以继续输入：普通文本会注入 steering，在下一轮模型请求前生效；输入 `/cancel` 取消当前运行；`exit` / `quit` 退出。
 
-输入以反斜杠 `\` 结尾时继续读取下一行（提示符 `... `），合并为带换行的单条输入；续行中留空则结束输入，续行中按 Ctrl-C / EOF 会取消本次输入而不是提交已输入的部分。历史记录追加到 `~/.mini-agent/history.jsonl`（最多 500 条且不超过 256KB，连续重复自动去重，至少保留最新 1 条），`/history [count]` 查看最近记录；`/exit`、`/quit` 不写入历史。环境支持 `readline` 时同步到上下键历史；Windows 标准库没有 `readline`，上下键历史不可用，但 `/history` 仍可查看。
+输入以反斜杠 `\` 结尾时继续读取下一行（提示符 `... `），合并为带换行的单条输入；续行中留空则结束输入，续行中按 Ctrl-C / EOF 会取消本次输入而不是提交已输入的部分。历史记录追加到 `~/.minicoding/history.jsonl`（最多 500 条且不超过 256KB，连续重复自动去重，至少保留最新 1 条），`/history [count]` 查看最近记录；`/exit`、`/quit` 不写入历史。环境支持 `readline` 时同步到上下键历史；Windows 标准库没有 `readline`，上下键历史不可用，但 `/history` 仍可查看。
 
 ### 斜杠命令
 
@@ -319,7 +319,7 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 
 - 策略在 `before_tool_call` hook 中执行，子 Agent 的工具调用共享同一 hook，因此同样受策略约束
 - 被拒绝时模型收到 `Tool call denied by policy: ...`，不会执行命令
-- 每次工具决策（包括只读放行、策略拒绝、用户确认/拒绝、`auto` 放行）追加一行 JSONL 到 `~/.mini-agent/audit.jsonl`（受 `MINI_HOME` 控制）
+- 每次工具决策（包括只读放行、策略拒绝、用户确认/拒绝、`auto` 放行）追加一行 JSONL 到 `~/.minicoding/audit.jsonl`（受 `MINI_HOME` 控制）
 
 ```json
 {"ts":"2026-12-31T05:00:00+00:00","tool":"bash","call_id":"call_1","decision":"deny","reason":"policy_deny","arguments":{"command":"rm -rf build"},"session_id":"a1b2c3","workspace":"/repo","detail":"rm\\s+-rf"}
@@ -334,10 +334,10 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 
 ## Skills、提示模板与项目信任
 
-用户级资源位于 `~/.mini-agent/`（或 `MINI_HOME`），始终加载：
+用户级资源位于 `~/.minicoding/`（或 `MINI_HOME`），始终加载：
 
 ```
-~/.mini-agent/
+~/.minicoding/
 ├── AGENTS.md
 ├── skills/<name>/SKILL.md
 └── prompts/<name>.md
@@ -355,14 +355,14 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 
 - `SKILL.md` 支持 `---` frontmatter（`name` / `description`），Skills 以索引形式进入系统提示词，模型可自行读取正文
 - 提示模板支持 `$ARGUMENTS`、`$@`、`$1`..`$9`、`$$`；无参数时原样返回
-- 信任记录在 `~/.mini-agent/trust.json`；交互式启动时若发现项目级资源（`AGENTS.md` / `skills` / `prompts` / `.mcp.json`）会询问一次，非交互模式默认忽略并提示
+- 信任记录在 `~/.minicoding/trust.json`；交互式启动时若发现项目级资源（`AGENTS.md` / `skills` / `prompts` / `.mcp.json`）会询问一次，非交互模式默认忽略并提示
 - trust 只是「允许读取项目内提示词/配置」，不是安全沙箱
 
 ## 子 Agent
 
 `agent` 工具把一个聚焦子任务交给独立上下文的子 Agent：
 
-- 子 Agent 使用独立的 `AgentHarness`、独立消息历史、独立会话文件（`~/.mini-agent/sessions/subagents/*.jsonl`），不继承父消息
+- 子 Agent 使用独立的 `AgentHarness`、独立消息历史、独立会话文件（`~/.minicoding/sessions/subagents/*.jsonl`），不继承父消息
 - `explore`：只读工具集（`read` / `glob` / `grep`）；`general`：完整工具集，并在深度允许时带上 `agent` 自身
 - 默认子任务最大 8 轮（`SUBAGENT_MAX_TURNS`），最大嵌套深度 2（`MAX_SUBAGENT_DEPTH`）
 - 子 Agent 开始 / 结束通过 `SubagentStarted` / `SubagentFinished` 事件通知父渲染器
@@ -370,7 +370,7 @@ Windows 下 `bash` 工具使用 PowerShell 7（`pwsh`）优先、否则 Windows 
 
 ## MCP 配置
 
-MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（见上文配置示例），也兼容旧的 `~/.mini-agent/mcp.json`；项目级 `<workspace>/.mcp.json` 仅在信任后加载：
+MCP Server 可写在 `~/.minicoding/config.toml` 的 `[mcp_servers.<name>]`（见上文配置示例），也兼容旧的 `~/.minicoding/mcp.json`；项目级 `<workspace>/.mcp.json` 仅在信任后加载：
 
 ```json
 {
@@ -385,7 +385,7 @@ MCP Server 可写在 `~/.mini-agent/config.toml` 的 `[mcp_servers.<name>]`（�
 }
 ```
 
-- 合并顺序：`~/.mini-agent/mcp.json` < `~/.mini-agent/config.toml [mcp_servers]` < `<workspace>/.mcp.json`（需信任），同名后者覆盖
+- 合并顺序：`~/.minicoding/mcp.json` < `~/.minicoding/config.toml [mcp_servers]` < `<workspace>/.mcp.json`（需信任），同名后者覆盖
 - `timeout_seconds` 控制单次 JSON-RPC 请求超时，默认 30 秒
 - 启动时完成 `initialize` 握手与 `tools/list`，把每个远端工具包装成 `mcp__<server>__<tool>`；单次工具输出超过 20000 字符时保留头尾各一半并插入 `[N chars truncated]` 标记，`isError` 原样透传
 - 协议为行分隔 JSON-RPC 2.0，基于标准库 `asyncio.create_subprocess_exec`，不引入官方 SDK
@@ -471,7 +471,7 @@ uv run mini eval --json --compare eval-baseline.json  # 对比结果输出 JSON
 示例输出（示意，非真实运行）：
 
 ```
-             mini-agent evals
+             minicoding evals
 ┏━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━┳━━━━━━━┳━━━━━━━━━┓
 ┃ task               ┃ status ┃ turns ┃ tokens ┃ time  ┃ details ┃
 ┡━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━╇━━━━━━━╇━━━━━━━━━┩
@@ -622,7 +622,7 @@ ok config: workspace=/home/user/project model=gpt-4o-mini
 warn api_key: missing API key: set OPENAI_API_KEY or MINI_API_KEY
 ok workspace: /home/user/project
 ok trust: no trust confirmation needed
-ok state: home=/home/user/.mini-agent sessions=5 audit=present
+ok state: home=/home/user/.minicoding sessions=5 audit=present
 ok mcp: 0 server(s) configured
 all checks passed
 ```
@@ -668,14 +668,14 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 
 ## 发布
 
-仓库地址：<https://github.com/li202412/mini-agent>。`0.11.0`（压缩进度守卫、上一版摘要合并与 8k 窗口复测）已随 tag `v0.11.0` 发布；`0.12.0`（Anthropic 原生 Messages Provider）已随 tag `v0.12.0` 发布，PyPI 仍待 trusted publisher 配置。后续发布手动步骤：
+仓库地址：<https://github.com/li202412/minicoding>。`0.11.0`（压缩进度守卫、上一版摘要合并与 8k 窗口复测）已随 tag `v0.11.0` 发布；`0.12.0`（Anthropic 原生 Messages Provider）已随 tag `v0.12.0` 发布，PyPI 仍待 trusted publisher 配置。后续发布手动步骤：
 
 1. 同步版本号：`pyproject.toml` 的 `project.version`、`src/mini_agent/__init__.py` 的 `__version__`，然后运行 `uv lock` 更新锁文件（CI 会校验两者一致）。
 2. 更新 `CHANGELOG.md`，提交变更。
-3. 在 PyPI 配置 trusted publishing（owner `li202412`、repo `mini-agent`、workflow `publish.yml`、environment `pypi`），并在仓库 Settings → Secrets and variables → Actions → Variables 设置 `PYPI_PUBLISH_ENABLED=true`：未设置时发布 workflow 只构建并把 wheel/sdist 上传到 Release assets、跳过 PyPI 步骤（不再出现失败红叉），设置后才会真正发布。
+3. 在 PyPI 配置 trusted publishing（owner `li202412`、repo `minicoding`、workflow `publish.yml`、environment `pypi`），并在仓库 Settings → Secrets and variables → Actions → Variables 设置 `PYPI_PUBLISH_ENABLED=true`：未设置时发布 workflow 只构建并把 wheel/sdist 上传到 Release assets、跳过 PyPI 步骤（不再出现失败红叉），设置后才会真正发布。
 4. 打 tag 并推送：`git tag v0.12.0 && git push origin v0.12.0`。
 5. 在 GitHub 创建对应 tag 的 Release；`publish.yml` 仅由 `release: published` 触发，校验 `pyproject.toml`、`__version__` 与 tag（去掉前缀 `v`）一致后执行 `uv build`，把 `dist/*` 上传到 Release assets，并在 `PYPI_PUBLISH_ENABLED=true` 时通过 PyPI trusted publishing 发布。
-6. 发布完成后验证 `uv tool install mini-agent` 与 `mini --version`。
+6. 发布完成后验证 `uv tool install minicoding` 与 `mini --version`。
 
 ## 路线图
 
@@ -718,7 +718,7 @@ uvx --from actionlint-py actionlint .github/workflows/*.yml
 ## 目录结构
 
 ```
-mini-agent/
+minicoding/
 ├── src/
 │   ├── mini_agent/            # 零外部依赖内核
 │   │   ├── cancel.py          # 取消令牌

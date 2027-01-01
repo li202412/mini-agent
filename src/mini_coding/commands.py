@@ -345,6 +345,6 @@ def default_commands() -> CommandRegistry:
     registry.register("/new", _new, help="start a new session")
     registry.register("/sessions", _sessions, help="list saved sessions")
     registry.register("/resume", _resume, help="switch to a saved session: /resume <id|number>")
-    registry.register("/exit", _exit, help="quit mini-agent")
+    registry.register("/exit", _exit, help="quit minicoding")
     registry.register("/quit", _exit, help="alias for /exit")
     return registry
