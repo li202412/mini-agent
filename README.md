@@ -6,14 +6,14 @@
 [![Security](https://github.com/li202412/minicoding/actions/workflows/security.yml/badge.svg)](https://github.com/li202412/minicoding/actions/workflows/security.yml)
 [![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue.svg)](#开发)
 [![mypy](https://img.shields.io/badge/mypy-strict-2a6db2.svg)](#开发)
-[![coverage](https://img.shields.io/badge/coverage-94.1%25-brightgreen.svg)](#开发)
+[![coverage](https://img.shields.io/badge/coverage-94.6%25-brightgreen.svg)](#开发)
 [![license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **不依赖任何 Agent 框架，从零写一个能实际干活的终端 Coding Agent。** 流式调用 OpenAI 兼容或 Anthropic 原生 Messages 模型，在「模型 ↔ 工具」循环里读写文件、执行命令；会话是可分支的 append-only JSONL 树；审批、命令策略、路径边界与审计日志分层防护；内置评测集既能跑真实模型，也能离线验证「任务种子必失败、参考解必通过」；`bash` 可选跑在禁用网络的一次性 Docker 容器里，上下文用量以 Provider 上报的 usage 锚定并在溢出时自动压缩重试。
 
 | 可核对的数字 | 证据 |
 | --- | --- |
-| **550 个测试通过、覆盖率 94.5%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
+| **564 个测试通过、覆盖率 94.6%**，mypy strict 与 ruff 零告警 | `make gate`，CI 日志 |
 | **3 个 OS 上同时跑 Python 3.12 与 3.13**（`test` + `test-py313` 两个 job）全绿 | `.github/workflows/ci.yml` |
 | **17 个真实模型评测任务 + 消融**：长会话压缩修复后 5/5 通过；压缩进度守卫把 4k 窗口降到 8.0 次压缩/run（tokens −55%、每 run 成本 −46%，耗时 1.9×），8k 窗口仅 3.2 次压缩/run（耗时 1.23×）；收尾机制在 3 轮预算压力下 6/16 vs 4/16；并行工具 4.29s vs 串行 7.89s | [`docs/results/ablation-long-session-deepseek.json`](docs/results/ablation-long-session-deepseek.json) |
 | **三层包单向依赖**：`mini_coding → mini_ai → mini_agent`，内核零第三方依赖，AST 测试守护 | `tests/test_architecture.py` |
@@ -589,7 +589,7 @@ minicoding/
 │       ├── tools.py           # 内置编码工具
 │       ├── trust.py           # 项目信任存储
 │       └── evals/             # 评测：models / loader / runner / ablation / 17 个内置任务（10 核心 + 7 行为难题）
-├── tests/                     # 550 个 pytest 用例（含真实 CLI 子进程 E2E）
+├── tests/                     # 564 个 pytest 用例（含真实 CLI 子进程 E2E）
 │   ├── conftest.py            # autouse 隔离 MINI_HOME，避免污染本机配置
 │   ├── test_doctor.py         # mini doctor 各状态与 --json
 │   ├── test_e2e.py            # 子进程 + 本地 mock SSE Server（OpenAI 与 Anthropic 工具循环）
